@@ -3,9 +3,19 @@ LICENSE for the complete terms.
 
 Third-party review (2026-08-30)
 -------------------------------
-The release contains Tapioca's native add-on, Python bridge and package, optional
-Grasshopper worker and components. It does not contain an Archicad, Rhino,
-Grasshopper or .NET runtime. Those products remain separately installed and licensed.
+The release contains Tapioca's native add-on, Python bridge and package, and
+optional connection components. The offline Windows installer also bundles a
+private CPython runtime, NumPy and Microsoft runtime prerequisite installers.
+Host applications remain separately installed and licensed.
+
+Offline runtime notices
+-----------------------
+CPython's license is included as runtime/LICENSE.txt. NumPy and its bundled
+OpenBLAS notices are included in
+runtime/Lib/site-packages/numpy-2.0.2.dist-info/LICENSE.txt.
+The Microsoft VC++ and optional .NET Desktop redistributables are included
+unmodified; they install under their own license terms. Exact versions, upstream
+URLs and input hashes are recorded in the installed AddOn/release.json.
 
 The native add-on incorporates code from Diligent Engine, cpp-httplib,
 MessagePack for C/C++, nanort, GLM, Clipper2, earstrip and quickjs-ng. Their source
