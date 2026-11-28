@@ -690,6 +690,13 @@ GS::UniString GetScriptsRoot ()
 
 bool EnsureSampleCommandExists (GS::UniString& error)
 {
+    // An installer supplies its curated commands; developer builds still seed samples.
+    GS::UniString addonDirectory;
+    if (!GetOwnDirectory (addonDirectory, error))
+        return false;
+    if (PathExists (addonDirectory + GS::UniString ("\\curated-commands.txt")))
+        return true;
+
     const GS::UniString root = GetScriptsRoot ();
     if (root.IsEmpty ()) {
         error = "%LOCALAPPDATA% is not set.";

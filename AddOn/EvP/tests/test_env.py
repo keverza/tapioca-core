@@ -4,8 +4,12 @@ Kept OUTSIDE PyPackage so it never ships with the add-on. The install/reset path
 real runtime + pip and are exercised by the integration run in the E7 verification, not
 here. Run:  python -m pytest AddOn/EvP/tests/test_env.py
 """
+
 import importlib.util
 import os
+from contextlib import nullcontext
+
+import pytest
 
 _ENV_PATH = os.path.join(os.path.dirname(__file__), "..", "Sources", "PyPackage", "evp", "_env.py")
 
@@ -77,3 +81,26 @@ def test_ensure_empty_is_noop_without_lock():
     assert result == {"ok": True, "action": "noop", "requires": []}
     result = env.ensure(["  ", None])
     assert result["action"] == "noop"
+
+
+def test_offline_reset_preserves_bundled_packages(tmp_path, monkeypatch):
+    marker = tmp_path / ".tapioca-managed"
+    marker.write_text("numpy==2.0.2")
+    sentinel = tmp_path / "keep.txt"
+    sentinel.write_text("bundled")
+    monkeypatch.setattr(env, "_runtime_home", lambda: str(tmp_path))
+    monkeypatch.setattr(env, "_site_packages", lambda: str(tmp_path))
+    with pytest.raises(RuntimeError, match="re-run the Tapioca installer"):
+        env.reset([])
+    assert sentinel.read_text() == "bundled"
+
+
+def test_offline_ensure_never_downloads_missing_packages(tmp_path, monkeypatch):
+    (tmp_path / ".tapioca-managed").write_text("numpy==2.0.2")
+    monkeypatch.setattr(env, "_runtime_home", lambda: str(tmp_path))
+    monkeypatch.setattr(env, "_FileLock", nullcontext)
+    monkeypatch.setattr(env, "_is_satisfied", lambda spec: spec == "numpy==2.0.2")
+    monkeypatch.setattr(env, "_pip_install", lambda specs: pytest.fail("network install"))
+    assert env.ensure(["numpy==2.0.2"])["action"] == "noop"
+    with pytest.raises(RuntimeError, match="not bundled"):
+        env.ensure(["custom-package"])

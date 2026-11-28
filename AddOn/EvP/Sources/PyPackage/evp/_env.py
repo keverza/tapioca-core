@@ -40,8 +40,7 @@ BASELINE = ["numpy==2.0.2", "pillow", "requests", "pydantic>=2.7,<3"]
 
 # The pip toolchain reset() must NOT delete — it is what performs the reinstall. Matched
 # case-insensitively against the leading name of each site-packages entry.
-_PRESERVE_PREFIXES = ("pip", "setuptools", "wheel", "pkg_resources",
-                      "_distutils_hack", "distutils-precedence")
+_PRESERVE_PREFIXES = ("pip", "setuptools", "wheel", "pkg_resources", "_distutils_hack", "distutils-precedence")
 
 _VERSION_OPS = ("===", "~=", "==", "!=", ">=", "<=", ">", "<")
 
@@ -50,8 +49,13 @@ def _runtime_home():
     return sys.prefix
 
 
+def _managed_runtime():
+    return os.path.isfile(os.path.join(_runtime_home(), ".tapioca-managed"))
+
+
 def _site_packages():
     import sysconfig
+
     return sysconfig.get_path("purelib")
 
 
@@ -60,6 +64,7 @@ def _lockfile():
 
 
 # ---- requirement parsing (deliberately tiny; pip is the authority on installs) ------
+
 
 def _split_spec(spec):
     """('ezdxf==1.3.0') -> ('ezdxf', '==', '1.3.0'); ('pillow') -> ('pillow', None, None).
@@ -77,7 +82,7 @@ def _split_spec(spec):
     for op in _VERSION_OPS:
         idx = s.find(op)
         if idx != -1:
-            return s[:idx].strip(), op, s[idx + len(op):].strip()
+            return s[:idx].strip(), op, s[idx + len(op) :].strip()
     return s.strip(), None, None
 
 
@@ -137,6 +142,7 @@ def _is_satisfied(spec):
 
 # ---- cross-process lock ------------------------------------------------------------
 
+
 class _FileLock:
     """Exclusive lock on <runtime>\\.env.lock via msvcrt, so two Archicad instances
     can't pip-install into the same site-packages concurrently."""
@@ -148,6 +154,7 @@ class _FileLock:
 
     def __enter__(self):
         import msvcrt
+
         self.fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o644)
         deadline = time.monotonic() + self.timeout
         while True:
@@ -158,12 +165,12 @@ class _FileLock:
                 if time.monotonic() >= deadline:
                     os.close(self.fd)
                     self.fd = None
-                    raise TimeoutError(
-                        "another EvP instance holds the environment lock (%s)" % self.path)
+                    raise TimeoutError("another EvP instance holds the environment lock (%s)" % self.path) from None
                 time.sleep(0.25)
 
     def __exit__(self, *exc):
         import msvcrt
+
         if self.fd is not None:
             try:
                 msvcrt.locking(self.fd, msvcrt.LK_UNLCK, 1)
@@ -182,7 +189,8 @@ _LOCKED_MESSAGE = (
     "(Windows locks a loaded .pyd/.dll — e.g. numpy after any geometry command). "
     "Recovery: CLOSE Archicad, then run  AddOn\\EvP\\Install-Runtime.ps1 -Force  to "
     "rebuild the runtime cleanly; or restart Archicad and install/reset BEFORE running "
-    "any command that imports these packages.")
+    "any command that imports these packages."
+)
 
 
 def _looks_locked(text):
@@ -192,11 +200,21 @@ def _looks_locked(text):
 
 def _pip_install(specs):
     """Install/upgrade specs into the runtime's site-packages. Raises on failure."""
-    cmd = [sys.executable, "-s", "-m", "pip", "install", "--no-warn-script-location",
-           "--disable-pip-version-check", "--no-input", *specs]
+    cmd = [
+        sys.executable,
+        "-s",
+        "-m",
+        "pip",
+        "install",
+        "--no-warn-script-location",
+        "--disable-pip-version-check",
+        "--no-input",
+        *specs,
+    ]
     print("pip install %s" % " ".join(specs), file=sys.stderr, flush=True)
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          text=True, encoding="utf-8", errors="replace")
+    proc = subprocess.run(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace"
+    )
     sys.stderr.write(proc.stdout or "")
     sys.stderr.flush()
     if proc.returncode != 0:
@@ -226,6 +244,7 @@ def _write_lock():
 
 # ---- operations --------------------------------------------------------------------
 
+
 def ensure(requires):
     """Make every requirement importable, installing only what's missing. Returns a
     result dict; no-op (no pip) when all are already satisfied."""
@@ -236,6 +255,12 @@ def ensure(requires):
         missing = [r for r in requires if not _is_satisfied(r)]
         if not missing:
             return {"ok": True, "action": "noop", "requires": requires}
+        if _managed_runtime():
+            raise RuntimeError(
+                "This offline runtime is managed by the Tapioca installer. "
+                "These custom-command dependencies are not bundled: %s. "
+                "Use a separate external Python environment for custom packages." % ", ".join(missing)
+            )
         _pip_install(missing)
         # Re-check: pip claims success, but a name typo could still leave it unimportable.
         still = [r for r in missing if not _is_satisfied(r)]
@@ -249,6 +274,11 @@ def reset(union):
     """Recovery path: wipe managed packages (keeping the pip toolchain), then reinstall
     the baseline + the union of every command's `requires`. Recovers a wedged env without
     a full re-provision, since pip survives the wipe."""
+    if _managed_runtime():
+        raise RuntimeError(
+            "Close Archicad and re-run the Tapioca installer to repair this "
+            "offline runtime. Its bundled packages cannot be reset with pip."
+        )
     sp = _site_packages()
     with _FileLock():
         removed, locked = [], []
@@ -260,7 +290,7 @@ def reset(union):
                 full = os.path.join(sp, entry)
                 try:
                     if os.path.isdir(full):
-                        shutil.rmtree(full)   # NOT ignore_errors: a lock must be seen
+                        shutil.rmtree(full)  # NOT ignore_errors: a lock must be seen
                     else:
                         os.remove(full)
                     removed.append(entry)
@@ -275,7 +305,8 @@ def reset(union):
         if locked:
             raise RuntimeError(
                 "cannot reset — these managed packages are in use by the running Archicad "
-                "session: %s. %s" % (", ".join(sorted(locked)[:8]), _LOCKED_MESSAGE))
+                "session: %s. %s" % (", ".join(sorted(locked)[:8]), _LOCKED_MESSAGE)
+            )
         try:
             os.remove(_lockfile())
         except OSError:
@@ -283,11 +314,17 @@ def reset(union):
         wanted = list(dict.fromkeys(BASELINE + [r for r in (union or []) if r and r.strip()]))
         _pip_install(wanted)
         lock = _write_lock()
-        return {"ok": True, "action": "reset", "removed": removed,
-                "reinstalled": wanted, "installed_count": len(lock["installed"])}
+        return {
+            "ok": True,
+            "action": "reset",
+            "removed": removed,
+            "reinstalled": wanted,
+            "installed_count": len(lock["installed"]),
+        }
 
 
 # ---- CLI ---------------------------------------------------------------------------
+
 
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="evp._env", add_help=True)
@@ -302,7 +339,7 @@ def main(argv=None):
             result = ensure(args.require)
         else:
             result = reset(args.require)
-    except Exception as exc:   # every failure becomes a structured result the .apx reads
+    except Exception as exc:  # every failure becomes a structured result the .apx reads
         json.dump({"ok": False, "error": str(exc), "type": type(exc).__name__}, sys.stdout)
         sys.stdout.write("\n")
         sys.stdout.flush()
