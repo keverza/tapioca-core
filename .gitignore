@@ -37,6 +37,8 @@ __pycache__/
 /dist/installer-stage/
 /dist/installer-cache/
 /dist/Tapioca-AC29-*-Setup.exe
+/dist/Tapioca-AC29-*-Offline.zip
+/dist/Tapioca-AC29-*.partial
 # Retired frontend build artifacts may remain in existing developer checkouts.
 /AddOn/EvP/NotebookUI/node_modules/
 /AddOn/EvP/NotebookUI/dist/

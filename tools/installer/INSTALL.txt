@@ -1,0 +1,41 @@
+Tapioca for Archicad 29 - offline installation
+
+1. Extract the whole ZIP (do not run Install.cmd from inside the ZIP viewer).
+2. Close Archicad. If Archicad 29 has never run, start it once and close it.
+3. Double-click Install.cmd. Accept a Windows administrator prompt if a
+   bundled Microsoft VC++ or .NET runtime needs installation.
+4. Start Archicad 29 and open the Tapioca palette.
+
+No internet, system Python or signing certificate is needed. Windows security
+and organization policy still apply to downloaded scripts and binaries.
+The CMD launcher changes PowerShell execution policy for that process only.
+
+Files install under %LOCALAPPDATA%\Tapioca:
+  AddOn       Native add-on, its Python package and connection components
+  runtime     Private Python 3.12.10 and NumPy 2.0.2
+  Commands    Selected commands (existing command folders are preserved)
+  Installer   Uninstall.cmd and support scripts
+  logs        install.log for support
+
+You can delete the extracted ZIP folder after installation.
+Update/repair: close Archicad and run Install.cmd from the new extracted package.
+An older package version is refused; uninstall first for an intentional downgrade.
+Uninstall: run %LOCALAPPDATA%\Tapioca\Installer\Uninstall.cmd.
+Commands, settings and logs are preserved. Shared Microsoft runtimes remain.
+
+The connection functionality requires the separately installed external host;
+core Tapioca does not. The runtime is managed offline: repair it with Install.cmd.
+Additional custom Python packages need a separate external Python environment.
+
+If automatic registration is unsuitable, run "Install.cmd -NoRegister" and
+add %LOCALAPPDATA%\Tapioca\AddOn\Tapioca.apx through Archicad Add-On Manager.
+Other add-on registrations are never removed based on filename alone.
+
+Developers: keep Archicad registered to build_29\Tapioca.apx for development.
+Do not install this package over a developer/custom runtime. The installer
+refuses to replace an existing runtime without its own ownership record.
+
+An interrupted installation is recovered on the next Install.cmd/Uninstall.cmd
+run while Archicad is closed. Keep logs and recovery files if recovery reports
+an error. Clean-machine and localized-host functional acceptance is still
+required before this initial package is promoted to a public release.

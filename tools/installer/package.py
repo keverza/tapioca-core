@@ -1,4 +1,4 @@
-"""Build an offline Windows installer from explicit runtime inputs.
+"""Build an offline Windows installation ZIP from explicit runtime inputs.
 
 Network access belongs to this build step, never to the resulting installer.
 Private command and integration selections are supplied by an external profile.
@@ -8,7 +8,6 @@ import argparse
 import hashlib
 import io
 import json
-import os
 import re
 import shutil
 import subprocess
@@ -25,6 +24,16 @@ NATIVE_FILES = (
     "TapiocaDxrWorker.exe",
     "dxcompiler.dll",
     "dxil.dll",
+)
+INSTALLER_FILES = (
+    "Install.cmd",
+    "Uninstall.cmd",
+    "Install-Tapioca.ps1",
+    "Offline-Common.ps1",
+    "Offline-Registration.ps1",
+    "Offline-Prerequisites.ps1",
+    "Offline-Operations.ps1",
+    "INSTALL.txt",
 )
 
 
@@ -168,6 +177,8 @@ def stage_payload(build, stage, profile, profile_dir):
         "\n".join(entry["name"] for entry in profile["commands"]) + "\n",
         encoding="utf-8",
     )
+    for name in INSTALLER_FILES:
+        copy_file(HERE / name, stage / name)
 
 
 def write_manifest(stage, version, commit, lock, profile):
@@ -235,7 +246,6 @@ def main():
     parser.add_argument("--profile", type=Path, required=True)
     parser.add_argument("--build", type=Path, default=CORE / "AddOn/EvP/build_29")
     parser.add_argument("--cache", type=Path, default=CORE / "dist/installer-cache")
-    parser.add_argument("--iscc", default=os.environ.get("TAPIOCA_ISCC", "ISCC.exe"))
     parser.add_argument("--stage-only", action="store_true")
     args = parser.parse_args()
     profile_path = args.profile.resolve()
@@ -243,9 +253,6 @@ def main():
     lock = json.loads((HERE / "runtime-lock.json").read_text())
     lock.update(profile.get("prerequisites", {}))
     verify_toolset(args.build.resolve(), lock)
-    # Fail before downloading/staging when the build-time compiler is absent.
-    if not args.stage_only and not shutil.which(args.iscc):
-        raise ValueError("Install Inno Setup and set TAPIOCA_ISCC to ISCC.exe")
     version_header = CORE / "AddOn/EvP/Sources/AddOn/AddOnVersion.hpp"
     version = re.search(r'#define ADDON_VERSION\s+"([^"]+)"', version_header.read_text()).group(1)
     commit = subprocess.check_output(
@@ -266,18 +273,13 @@ def main():
             copy_file(download(entry, args.cache), stage / "Prerequisites" / f"{name}.exe")
     write_manifest(stage, version, commit, lock, profile)
     if not args.stage_only:
-        subprocess.run(
-            [
-                args.iscc,
-                "/Qp",
-                f"/DStage={stage}",
-                f"/DVersion={version}",
-                f"/DBuildId={commit[:8]}",
-                f"/DOutput={CORE / 'dist'}",
-                str(HERE / "Tapioca.iss"),
-            ],
-            check=True,
-        )
+        archive = CORE / "dist" / f"Tapioca-AC29-{version}-{commit[:8]}-x64-Offline.zip"
+        with zipfile.ZipFile(archive.with_suffix(".partial"), "w", zipfile.ZIP_DEFLATED, compresslevel=6) as bundle:
+            for path in sorted(stage.rglob("*")):
+                if path.is_file():
+                    bundle.write(path, Path("Tapioca") / path.relative_to(stage))
+        archive.with_suffix(".partial").replace(archive)
+        print(f"Offline installer: {archive}", flush=True)
     print(f"Offline package staged at {stage}", flush=True)
 
 
