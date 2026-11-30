@@ -22,6 +22,6 @@
 // definition was neither.
 //
 #define EVP_PRODUCT_NAME "Tapioca"
-#define ADDON_VERSION "0.0.1"
+#define ADDON_VERSION "0.0.3"
 
 #endif
