@@ -73,7 +73,8 @@ bool Occluded (const CylinderPoint& point, const float eye[3], const float paral
 
 void DiligentScene::DrawSunCylinder (Diligent::IDeviceContext* context, const float viewProj[16], uint32_t width,
                                      uint32_t height, uint32_t colorFormat, uint32_t depthFormat,
-                                     const SunCylinder* cylinder)
+                                     const SunCylinder* cylinder, bool selected, Diligent::ITextureView* color,
+                                     Diligent::ITextureView* depth)
 {
     if (!impl_)
         return;
@@ -92,12 +93,13 @@ void DiligentScene::DrawSunCylinder (Diligent::IDeviceContext* context, const fl
         CylinderContour contour;
         for (const auto& mesh : s.cylinderKey.meshes)
             contour.Append (*mesh, *cylinder);
+        contour.AppendGroundGaps (*cylinder);
         if (contour.refused) {
             ArchVizLog ("Sun cylinder contour exceeded its segment limit");
             return;
         }
         GhPreviewDrawables lines;
-        const auto orange = SunPathDisplayRgba (245, 158, 36, 220);
+        const auto orange = SunPathDisplayRgba (245, 158, 36, 255);
         for (auto segment : contour.segments) {
             if (!KeepSegment (segment, s.sectionPlane))
                 continue;
@@ -118,7 +120,58 @@ void DiligentScene::DrawSunCylinder (Diligent::IDeviceContext* context, const fl
     DrawOcclusionDepth (context, viewProj, true, true, colorFormat, depthFormat);
     GhPreviewLayer::DrawParams params;
     params.squareCaps = false;
-    params.lineWidthPixels = 2.f;
+    params.lineWidthPixels = selected ? 5.f : 4.f;
+    params.lineHighlight = selected ? .42f : 0.f;
+    // Glass does not write the viewer's ordinary depth. Draw the transmitted
+    // line faintly, then the exposed line over a private copy primed with
+    // translucent surfaces. Later overlays still see their original depth.
+    const ClayLook look = s.SurfaceLook (s.StudyModelShown ());
+    const auto translucent = [&] (const MaterialRange& range) {
+        const float alpha = DrawnAlpha (s.materials.Lookup (range.material), look);
+        return range.indexCount && alpha > 0 && alpha < kOpaqueAlpha;
+    };
+    const auto hasGlass = [&] (const Entry& e) {
+        return !e.hidden && e.vertexBuffer && e.indexBuffer && std::ranges::any_of (e.ranges, translucent);
+    };
+    if (color && depth && std::ranges::any_of (s.elements, hasGlass) && EnsureStableDepthPipelines ()) {
+        auto* source = depth->GetTexture ();
+        const auto& desc = source->GetDesc ();
+        if (!s.cylinderDepth || s.cylinderDepth->GetDesc ().Width != desc.Width ||
+            s.cylinderDepth->GetDesc ().Height != desc.Height || s.cylinderDepth->GetDesc ().Format != desc.Format) {
+            s.cylinderDepth.Release ();
+            auto copyDesc = desc;
+            copyDesc.Name = "Sun Study boundary depth behind glass";
+            s.device->CreateTexture (copyDesc, nullptr, &s.cylinderDepth);
+        }
+        auto* glassDepth =
+            s.cylinderDepth ? s.cylinderDepth->GetDefaultView (Diligent::TEXTURE_VIEW_DEPTH_STENCIL) : nullptr;
+        if (glassDepth) {
+            params.lineOpacity = .30f;
+            s.cylinderLayer.Draw (context, viewProj, width, height, params);
+            const auto transition = Diligent::RESOURCE_STATE_TRANSITION_MODE_TRANSITION;
+            context->SetRenderTargets (0, nullptr, nullptr, Diligent::RESOURCE_STATE_TRANSITION_MODE_NONE);
+            context->CopyTexture ({ source, transition, s.cylinderDepth, transition });
+            context->SetRenderTargets (1, &color, glassDepth, transition);
+            DiligentSceneConstants constants;
+            std::copy_n (viewProj, 16, constants.viewProj);
+            s.Upload (context, constants);
+            const int noCull = CullIndex (CullMode::None);
+            context->SetPipelineState (s.stableDepthPso[noCull]);
+            context->CommitShaderResources (s.stableDepthSrb[noCull], transition);
+            for (const Entry& e : s.elements) {
+                if (!hasGlass (e))
+                    continue;
+                BindMesh (context, e);
+                for (const auto& range : e.ranges)
+                    if (translucent (range))
+                        DrawEntryRange (context, e, range);
+            }
+            params.lineOpacity = 1.f;
+            s.cylinderLayer.Draw (context, viewProj, width, height, params);
+            context->SetRenderTargets (1, &color, depth, transition);
+            return;
+        }
+    }
     s.cylinderLayer.Draw (context, viewProj, width, height, params);
 }
 

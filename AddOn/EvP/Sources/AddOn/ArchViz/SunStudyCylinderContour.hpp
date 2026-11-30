@@ -39,6 +39,8 @@ struct CylinderContourKey {
 struct CylinderContour {
     std::set<CylinderSegment> segments;
     bool refused = false;
+    std::vector<std::array<double, 2>> coveredAngles;
     void Append (const SectionMesh& mesh, const SunCylinder& cylinder);
+    void AppendGroundGaps (const SunCylinder& cylinder);
 };
 } // namespace geomsrv::archviz

@@ -336,7 +336,8 @@ void UpdateAndDrawObstructionOverlay (DiligentScene& scene, Diligent::IDeviceCon
 
 void UpdateAndDrawAnalysisOverlays (DiligentScene& scene, Diligent::IDeviceContext* context, HudState& state,
                                     const float viewProj[16], uint32_t width, uint32_t height, uint32_t colorFormat,
-                                    uint32_t depthFormat, bool modelIsDrawn, const Camera& camera)
+                                    uint32_t depthFormat, bool modelIsDrawn, const Camera& camera,
+                                    Diligent::ITextureView* color, Diligent::ITextureView* depth)
 {
     UpdateAndDrawAnalysisOverlay (scene, context, state, viewProj, width, height, colorFormat, depthFormat,
                                   modelIsDrawn, camera);
@@ -353,8 +354,8 @@ void UpdateAndDrawAnalysisOverlays (DiligentScene& scene, Diligent::IDeviceConte
         cylinder.top = hi[2] + padding;
         state.sunRunFloor = lo[2]; // placement and grips keep the original scene-floor plane
     }
-    scene.DrawSunCylinder (context, viewProj, width, height, colorFormat, depthFormat,
-                           haveBounds ? &cylinder : nullptr);
+    scene.DrawSunCylinder (context, viewProj, width, height, colorFormat, depthFormat, haveBounds ? &cylinder : nullptr,
+                           state.sunRunSelected, color, depth);
     // The sun path last: built by last frame's HUD (DrawSunStudySunPath), which
     // runs after the scene. Its key is 0 whenever the path is hidden.
     if (!state.ScreenshotCleanView () ||
@@ -370,11 +371,12 @@ void UpdateAndDrawAnalysisOverlays (DiligentScene& scene, Diligent::IDeviceConte
 
 void UpdateAndDrawModelOverlays (DiligentScene& scene, Diligent::IDeviceContext* context, HudState& state,
                                  const float viewProj[16], uint32_t width, uint32_t height, uint32_t colorFormat,
-                                 uint32_t depthFormat, bool modelIsDrawn, const Camera& camera, SurfaceMode surface)
+                                 uint32_t depthFormat, bool modelIsDrawn, const Camera& camera, SurfaceMode surface,
+                                 Diligent::ITextureView* color, Diligent::ITextureView* depth)
 {
     UpdateAndDrawGhPreview (scene, context, state, viewProj, width, height, colorFormat, depthFormat, modelIsDrawn);
     UpdateAndDrawAnalysisOverlays (scene, context, state, viewProj, width, height, colorFormat, depthFormat,
-                                   modelIsDrawn, camera);
+                                   modelIsDrawn, camera, color, depth);
     if (surface != SurfaceMode::Overlay) {
         const auto view = diagrammodel::View ();
         const auto drawn = scene.DrawDiagram (context, viewProj, colorFormat, depthFormat, &view);

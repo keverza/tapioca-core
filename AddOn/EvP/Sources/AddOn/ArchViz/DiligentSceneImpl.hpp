@@ -822,6 +822,7 @@ struct geomsrv::archviz::DiligentScene::Impl {
     // The sun path (#179): fine, arc and bold line widths, one layer each.
     GhPreviewLayer sunPathLayers[3];
     GhPreviewLayer cylinderLayer;
+    RefCntAutoPtr<Diligent::ITexture> cylinderDepth;
     CylinderContourKey cylinderKey;
     std::vector<CylinderSegment> cylinderSegments;
     uint64_t sunPathKey = 0;
@@ -829,6 +830,7 @@ struct geomsrv::archviz::DiligentScene::Impl {
     void ShutdownSunPathOverlay ()
     {
         cylinderLayer.Shutdown ();
+        cylinderDepth.Release ();
         cylinderKey = {};
         cylinderSegments.clear ();
         for (GhPreviewLayer& layer : sunPathLayers)

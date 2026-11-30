@@ -843,7 +843,7 @@ void DiligentViewport::Run (Surface surface, CameraStart cameraStart)
             // Preview and analysis overlays; not gated on `offscreen` -- see the helpers.
             if (!annotationsOnly && !blanked && !ShouldIsolateGraphInteraction (hudState, input)) {
                 UpdateAndDrawModelOverlays (scene, context, hudState, viewProj, width, height, drawTo.ColorFormat (),
-                                            drawTo.DepthFormat (), modelIsDrawn, camera, surface.mode);
+                                            drawTo.DepthFormat (), modelIsDrawn, camera, surface.mode, rtv, dsv);
             }
             gpuTimings.Begin (context, GpuTimingStage::Post);
             const bool textReady = UpdateAndDrawSceneText (

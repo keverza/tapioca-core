@@ -470,6 +470,7 @@ struct HudState {
     // 3 the plan disc, 4 the radius grip.
     bool sunRunDragging = false;
     int sunRunDragAxis = -1;
+    int sunRunHotGrip = -1;
     double sunRunDragPoint[3] = { 0.0, 0.0, 0.0 };
     double sunRunDragParameter[3] = { 0.0, 0.0, 0.0 };
     double sunRunCentre[2] = { 0.0, 0.0 };
@@ -1160,13 +1161,15 @@ void UpdateAndDrawObstructionOverlay (DiligentScene& scene, Diligent::IDeviceCon
 // The frame loop's one call for the analysis channels above, in that order.
 void UpdateAndDrawAnalysisOverlays (DiligentScene& scene, Diligent::IDeviceContext* context, HudState& state,
                                     const float viewProj[16], uint32_t width, uint32_t height, uint32_t colorFormat,
-                                    uint32_t depthFormat, bool modelIsDrawn, const Camera& camera);
+                                    uint32_t depthFormat, bool modelIsDrawn, const Camera& camera,
+                                    Diligent::ITextureView* color, Diligent::ITextureView* depth);
 // The frame loop's one call for everything drawn over the model, in this order: the
 // preview, the analysis channels, then the #201 diagram -- which only the viewer's own
 // surfaces draw (never the Archicad overlay, whose source slabs it cannot hide).
 void UpdateAndDrawModelOverlays (DiligentScene& scene, Diligent::IDeviceContext* context, HudState& state,
                                  const float viewProj[16], uint32_t width, uint32_t height, uint32_t colorFormat,
-                                 uint32_t depthFormat, bool modelIsDrawn, const Camera& camera, SurfaceMode surface);
+                                 uint32_t depthFormat, bool modelIsDrawn, const Camera& camera, SurfaceMode surface,
+                                 Diligent::ITextureView* color, Diligent::ITextureView* depth);
 void ServiceSunStudyInspector (HudState& state, const DiligentScene& scene, const float origin[3],
                                const float direction[3]);
 void DrawSunStudyInspectorTooltip (const HudState& state, const InputSnapshot& input, uint32_t width, uint32_t height);

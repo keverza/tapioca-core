@@ -45,6 +45,7 @@ TEST (SunStudyCylinderContour, EmptyContourCanBePlacedAndEscapeOnlyClearsInterac
     ServiceSunStudyBoundsGumball (hud, input, nullptr, 0, 0, origin, direction);
     EXPECT_FALSE (hud.sunRunSelected);
     EXPECT_FALSE (hud.sunRunDragging);
+    EXPECT_EQ (hud.sunRunHotGrip, -1);
     EXPECT_TRUE (hud.sunRunBounded);
     EXPECT_TRUE (hud.sunRunShowBounds);
     EXPECT_EQ (hud.sunRunCentre[0], 2);
@@ -70,6 +71,11 @@ TEST (SunStudyCylinderContour, OnlySelectedRadiusGripCanStartAResize)
     EXPECT_FALSE (hud.sunRunDragging);
     EXPECT_FALSE (hud.viewpointOwnsMouse);
     hud.sunRunSelected = true;
+    input.transitionCount = 0;
+    ServiceSunStudyBoundsGumball (hud, input, matrix, 100, 100, eye, direction);
+    EXPECT_NE (hud.sunRunHotGrip, -1);
+    EXPECT_FALSE (hud.sunRunDragging);
+    input.transitionCount = 1;
     ServiceSunStudyBoundsGumball (hud, input, matrix, 100, 100, eye, direction);
     ASSERT_TRUE (hud.sunRunDragging);
     EXPECT_TRUE (hud.viewpointOwnsMouse);
@@ -149,5 +155,47 @@ TEST (SunStudyCylinderContour, NoPointContactsOrInteriorOrExteriorLines)
         contour.Append (Mesh ({ offset, 0, 0, offset + .1f, 0, 0, offset, .1f, 0 }, { 0, 1, 2 }), { 0, 0, 1, -1, 1 });
     contour.Append (Mesh ({ -2, -2, 0, 2, -2, 0, 0, 2, 0 }, { 0, 1, 2 }), { 0, 0, 0, -1, 1 });
     EXPECT_TRUE (contour.segments.empty ());
+}
+
+TEST (SunStudyCylinderContour, OutsideSceneHasAClosedGroundFootprintEvenAtLargeRadius)
+{
+    SunCylinder cylinder { 10, 20, 100000, 98, 110 };
+    CylinderContour contour;
+    contour.AppendGroundGaps (cylinder);
+    ASSERT_FALSE (contour.refused);
+    ASSERT_FALSE (contour.segments.empty ());
+    std::map<CylinderPoint, int> degree;
+    for (const auto& s : contour.segments)
+        for (const auto& p : s) {
+            ++degree[p];
+            EXPECT_EQ (p[2], 0);
+            EXPECT_NEAR (std::hypot (p[0] - 10, p[1] - 20), 100000, .02);
+        }
+    for (const auto& p : degree)
+        EXPECT_EQ (p.second, 2);
+}
+
+TEST (SunStudyCylinderContour, GroundFillsOnlyMissingAnglesAndSkipsSlabUnderside)
+{
+    const SunCylinder c { 0, 0, 1, -6, 6 };
+    CylinderContour contour;
+    contour.Append (Mesh ({ 0, -4, 2, 4, 0, 2, 0, 4, 2 }, { 0, 1, 2 }), c);
+    contour.Append (Mesh ({ 0, -4, -2, 4, 0, -2, 0, 4, -2 }, { 2, 1, 0 }), c);
+    contour.AppendGroundGaps (c);
+    bool ground = false, slab = false;
+    for (const auto& s : contour.segments) {
+        const auto& p = s[0];
+        if (p[2] == 0) {
+            ground = true;
+            EXPECT_LE (p[0], 1e-6);
+        }
+        else {
+            slab = true;
+            EXPECT_EQ (p[2], 2);
+            EXPECT_GE (p[0], -1e-6);
+        }
+    }
+    EXPECT_TRUE (ground);
+    EXPECT_TRUE (slab);
 }
 } // namespace

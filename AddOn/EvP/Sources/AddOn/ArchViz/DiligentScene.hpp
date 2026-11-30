@@ -718,7 +718,8 @@ class DiligentScene final {
     // what is behind it and lines keep a constant pixel width. Uploaded only
     // when `key` changes; key 0 hides it.
     void DrawSunCylinder (Diligent::IDeviceContext* context, const float viewProj[16], uint32_t width, uint32_t height,
-                          uint32_t colorFormat, uint32_t depthFormat, const SunCylinder* cylinder);
+                          uint32_t colorFormat, uint32_t depthFormat, const SunCylinder* cylinder, bool selected,
+                          Diligent::ITextureView* color, Diligent::ITextureView* depth);
     bool HitSunCylinder (const Camera& camera, const float viewProj[16], uint32_t width, uint32_t height, int x,
                          int y) const;
     void DrawSunPathOverlay (Diligent::IDeviceContext* context, const float viewProj[16], uint32_t surfaceWidth,

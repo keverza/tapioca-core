@@ -893,11 +893,11 @@ void DrawSunStudyBoundsOverlay (HudState& state, const float viewProj[16], uint3
     if (!state.sunRunSelected || !viewProj || !width || !height)
         return;
     const ImU32 colour = IM_COL32 (245, 158, 36, 220); // the roles view's analysis orange
-    DrawGumball (CylinderGumball (state, viewProj, width, height), ImGui::GetForegroundDrawList ());
+    const int hot = state.sunRunDragging ? state.sunRunDragAxis : state.sunRunHotGrip;
+    DrawGumball (CylinderGumball (state, viewProj, width, height), ImGui::GetForegroundDrawList (), hot);
     ImVec2 grip;
     if (RadiusGrip (state, viewProj, width, height, grip)) {
-        ImGui::GetForegroundDrawList ()->AddCircleFilled (grip, 6.0f, colour);
-        ImGui::GetForegroundDrawList ()->AddCircle (grip, 6.0f, IM_COL32 (40, 40, 40, 220), 0, 1.5f);
+        DrawGumballMarker (grip, ImGui::GetForegroundDrawList (), hot == kRadiusGrip, colour);
     }
 }
 
@@ -905,6 +905,7 @@ void ServiceSunStudyBoundsGumball (HudState& state, const InputSnapshot& input, 
                                    uint32_t width, uint32_t height, const float rayOrigin[3],
                                    const float rayDirection[3])
 {
+    state.sunRunHotGrip = -1;
     if (input.escape) {
         state.sunRunSelected = state.sunRunPickingCentre = state.sunRunDragging = state.sunRunContourPressed = false;
         return;
@@ -925,6 +926,7 @@ void ServiceSunStudyBoundsGumball (HudState& state, const InputSnapshot& input, 
         else
             hit = HitGumball (CylinderGumball (state, viewProj, width, height), x, y);
     }
+    state.sunRunHotGrip = state.wantsMouse ? -1 : hit;
     if (!state.sunRunDragging && !state.wantsMouse && hit >= 0 && LeftPressed (input)) {
         state.sunRunDragAxis = hit;
         state.sunRunDragPoint[0] = state.sunRunCentre[0];

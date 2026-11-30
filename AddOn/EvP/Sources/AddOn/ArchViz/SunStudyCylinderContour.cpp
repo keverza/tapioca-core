@@ -78,6 +78,8 @@ void CutTriangle (const Point p[3], const SunCylinder& c, CylinderContour& out)
     }
     // Every inside/outside transition is on an edge or a height limit. Between
     // consecutive crossings one midpoint classifies the entire circular arc.
+    if (nz < 0)
+        return; // underside of a solid; vertical facades were handled above
     std::vector<double> cuts { 0, kTurn };
     auto angle = [&] (double x, double y) {
         double a = std::atan2 (y, x);
@@ -122,6 +124,7 @@ void CutTriangle (const Point p[3], const SunCylinder& c, CylinderContour& out)
         }
         if (!inside)
             continue;
+        out.coveredAngles.push_back ({ start, cuts[i] });
         const double count = std::ceil (span / std::min (0.1, 0.15 / c.radius));
         if (count > kSegmentLimit) {
             out.segments.clear ();
@@ -137,6 +140,39 @@ void CutTriangle (const Point p[3], const SunCylinder& c, CylinderContour& out)
     }
 }
 } // namespace
+
+void CylinderContour::AppendGroundGaps (const SunCylinder& c)
+{
+    if (refused || !(c.radius > 0))
+        return;
+    // The viewer ground is world Z=0. Only bridge missing angles, so there
+    // is no second ring under roofs, terrain or elevated slabs.
+    auto groundArc = [&] (double start, double end) {
+        const double span = end - start;
+        if (span <= 1e-12 || refused)
+            return;
+        // Limit the full fallback circle to 2048 chords even for a site-wide radius.
+        const int steps = int (std::ceil (span / std::clamp (0.15 / c.radius, kTurn / 2048., 0.1)));
+        auto point = [&] (double angle) -> Point {
+            if (angle == kTurn)
+                angle = 0;
+            return { c.radius * std::cos (angle), c.radius * std::sin (angle), 0 };
+        };
+        Point a = point (start);
+        for (int i = 1; i <= steps && !refused; ++i) {
+            Point b = point (i == steps ? end : start + span * i / steps);
+            Emit (*this, c, a, b);
+            a = b;
+        }
+    };
+    std::sort (coveredAngles.begin (), coveredAngles.end ());
+    double end = 0;
+    for (const auto& arc : coveredAngles) {
+        groundArc (end, arc[0]);
+        end = std::max (end, arc[1]);
+    }
+    groundArc (end, kTurn);
+}
 
 void CylinderContour::Append (const SectionMesh& mesh, const SunCylinder& c)
 {
