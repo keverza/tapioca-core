@@ -230,7 +230,12 @@ void main (in VSInput vsIn, out PSInput psIn)
 
     psIn.position = clip;
     psIn.color = vsIn.color.wzyx;
-    psIn.side = vsIn.side;
+    psIn.color.rgb = lerp(psIn.color.rgb, float3(1,1,1), g_line.y);
+    psIn.color.a *= g_line.z;
+    // Both endpoints must interpolate the same signed screen edge, even
+    // though each vertex's extrusion direction points toward the other end.
+    float major = abs(alongPixels.x) >= abs(alongPixels.y) ? alongPixels.x : alongPixels.y;
+    psIn.side = major < 0 ? -vsIn.side : vsIn.side;
     // The screen axis the segment mostly runs along: the hidden pass dashes by it.
     psIn.axis = abs (alongPixels.y) > abs (alongPixels.x) ? 1.0 : 0.0;
 }
@@ -785,6 +790,8 @@ void GhPreviewLayer::Draw (Diligent::IDeviceContext* context, const float viewPr
     constants.decal[2] = (std::max) (params.surfaceDecalMaxMetres, 0.0f);
     constants.decal[3] = params.perspective ? 1.0f : 0.0f;
     constants.line[0] = params.squareCaps ? 1.0f : 0.0f;
+    constants.line[1] = params.lineHighlight;
+    constants.line[2] = params.lineOpacity;
 
     Diligent::PVoid mapped = nullptr;
     context->MapBuffer (impl_->constants, Diligent::MAP_WRITE, Diligent::MAP_FLAG_DISCARD, mapped);

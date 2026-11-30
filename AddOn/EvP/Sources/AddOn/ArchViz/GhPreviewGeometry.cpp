@@ -174,9 +174,11 @@ void AppendSegment (const Vec3& a, const Vec3& b, uint32_t rgba, GhPreviewBucket
     bucket.lineVertices.push_back (a1);
     bucket.lineVertices.push_back (b1);
 
-    bucket.lineVertices.push_back (a0);
-    bucket.lineVertices.push_back (b1);
+    // At B the inward direction reverses: b1 is on a0's side.
+    // Share the a1-b1 diagonal so the triangles cover the entire ribbon.
+    bucket.lineVertices.push_back (a1);
     bucket.lineVertices.push_back (b0);
+    bucket.lineVertices.push_back (b1);
 }
 
 // Two opposite corners -> the twelve edges of the box they span.

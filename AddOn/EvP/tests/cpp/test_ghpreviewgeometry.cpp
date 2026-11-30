@@ -325,6 +325,24 @@ TEST (GhPreviewGeometry, EverySegmentQuadSpansBothSidesOfItsCentreline)
     }
 }
 
+TEST (GhPreviewGeometry, RibbonTrianglesTileTheRectangleWithoutOverlapping)
+{
+    GhPreviewBucket bucket;
+    const float a[3] = { 0, 0, 0 }, b[3] = { 1, 0, 0 };
+    AppendPreviewSegment (a, b, 0xffffffffu, bucket);
+    ASSERT_EQ (bucket.lineVertices.size (), 6u);
+    // Looking straight down on this horizontal segment, the extrusion at B
+    // points down, not up. Both triangles must cover half the rectangle with
+    // the same winding; the old crossed diagonal made their signed areas cancel.
+    float twiceArea = 0;
+    for (size_t i : { 0u, 3u }) {
+        const auto* v = bucket.lineVertices.data () + i;
+        auto y = [] (const GhPreviewLineVertex& p) { return p.x == 0 ? p.side : -p.side; };
+        twiceArea += (v[1].x - v[0].x) * (y (v[2]) - y (v[0])) - (v[2].x - v[0].x) * (y (v[1]) - y (v[0]));
+    }
+    EXPECT_FLOAT_EQ (std::abs (twiceArea), 4.f);
+}
+
 // ⚠️ EVERY CORNER NAMES THE OTHER END OF ITS OWN SEGMENT. That is what makes the
 // square cap one unconditional push against the direction to that end, with no
 // "which end am I" flag to get wrong -- and it is why the corners at the far end

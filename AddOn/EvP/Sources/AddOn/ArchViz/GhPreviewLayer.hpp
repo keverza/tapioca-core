@@ -114,6 +114,8 @@ class GhPreviewLayer final {
 
     struct DrawParams {
         float lineWidthPixels = 2.0f;
+        float lineHighlight = 0.0f; // linear blend toward white for a selected line
+        float lineOpacity = 1.0f;
         // 0..1. How much of the flat shading is ambient rather than directional;
         // a preview must stay readable on the side facing away from the light,
         // because the light here is a legibility device and not a sun.
