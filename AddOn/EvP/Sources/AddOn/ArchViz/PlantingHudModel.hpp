@@ -124,6 +124,9 @@ struct CatalogueState {
 
 // The weather file the Climate section shows (#155 P1). Not a light input yet.
 struct ClimateState {
+    std::array<double, 8> windHours {};
+    double calmHours = 0.0, windMissingHours = 0.0;
+    int timelineDay = 0;
     bool scanned = false;
     std::string folder;
     std::vector<std::string> files; // file names in the folder
@@ -243,7 +246,8 @@ struct PlantingHud {
     int climate = 0;               // 0 geometry only, 1 weather-weighted (the Climate section's run)
     float luxThresholdKlx = 10.0f; // the weather run's illuminance threshold, klx (#155 P4)
     int dliMonth = 0;              // the DLI map's month, 1-12, or 0 for the mean of the months
-    std::string dliError;          // the last refused DLI map
+    bool mapDaylightKlx = false;
+    std::string dliError;
     ClimateState climateState;
     CatalogueState catalogue;
     SchemeState scheme;

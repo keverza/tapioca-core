@@ -2,6 +2,7 @@
 // and the run form, DiligentHudSunRun.cpp): its widget IDs and the shadow
 // views' hover text (#116).
 #include "ArchViz/DiligentHud.hpp"
+#include "ArchViz/DiligentHudPlantingParts.hpp"
 #include "SunStudy/SunStudyKernels.hpp"
 #include "ArchViz/DiligentHudSunControls.hpp"
 #include "ArchViz/DiligentScene.hpp"
@@ -148,7 +149,7 @@ PlantingRoom CurrentPlantingRoom ()
 {
     return {};
 }
-void RequestPlantingClimate (const std::string&, double, std::shared_ptr<const evp::sunstudy::WeatherData>, int, double)
+void RequestPlantingClimate (const std::string&, std::shared_ptr<const evp::sunstudy::WeatherData>, int, double)
 {
 }
 PlantingClimate CurrentPlantingClimate ()
@@ -156,7 +157,7 @@ PlantingClimate CurrentPlantingClimate ()
     return {};
 }
 // The DLI map (#278): never shown offline.
-bool ShowPlantingDli (const std::string&, int, std::string& error)
+bool ShowPlantingClimateMap (const std::string&, int, bool, std::string& error)
 {
     error = "no store in the offline HUD tests";
     return false;
@@ -1241,6 +1242,32 @@ TEST (SunStudyHud, ShadowRunsMergeConsecutiveStepsAndEndAQuantumLater)
     EXPECT_EQ (SunStudyShadowedSteps (lit, 3, 6), 2u);
     // Fewer flags than steps (a study still converging) never reads past them.
     EXPECT_EQ (SunStudyShadowRuns ({ 0 }, minutes, 0, 6, 15).size (), 1u);
+}
+
+TEST (SunStudyHud, WindRoseUsesFileIntervalAndResetsWhenTheWeatherChanges)
+{
+    using namespace evp::sunstudy;
+    geomsrv::archviz::planting::ClimateState climate;
+    auto file = std::make_shared<WeatherData> ();
+    file->identity.recordsPerHour = 4;
+    for (const auto& pair : { std::pair { 0.1, std::nan ("") }, std::pair { 2.0, 360.0 }, std::pair { 2.0, 90.0 },
+                              std::pair { 2.0, std::nan ("") } }) {
+        WeatherRecord record;
+        record.values[size_t (WeatherField::WindSpeed)] = pair.first;
+        record.values[size_t (WeatherField::WindDirection)] = pair.second;
+        file->records.push_back (record);
+    }
+    climate.data = file;
+    geomsrv::archviz::plantinghud::PrepareWeatherCharts (climate);
+    EXPECT_DOUBLE_EQ (climate.calmHours, .25);
+    EXPECT_DOUBLE_EQ (climate.windHours[0], .25);
+    EXPECT_DOUBLE_EQ (climate.windHours[2], .25);
+    EXPECT_DOUBLE_EQ (climate.windMissingHours, .25);
+    climate.timelineDay = 3;
+    climate.data = std::make_shared<const WeatherData> ();
+    geomsrv::archviz::plantinghud::PrepareWeatherCharts (climate);
+    EXPECT_DOUBLE_EQ (climate.windHours[0], 0);
+    EXPECT_EQ (climate.timelineDay, 0);
 }
 
 TEST (SunStudyHud, TheOverlapSwatchIsMorningAndEveningInEqualShares)

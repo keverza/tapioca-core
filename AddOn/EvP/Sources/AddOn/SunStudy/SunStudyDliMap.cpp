@@ -51,8 +51,7 @@ bool BuildDliMap (const std::vector<std::array<double, 12>>& dli, int month, Dli
         out.largest = (std::max) (out.largest, v);
     }
     if (out.values.empty () || out.missing == out.values.size ()) {
-        error =
-            month > 0 ? "no sample has a daily light integral for that month" : "no sample has a daily light integral";
+        error = "no sample has a value for the selected period";
         out = DliMap ();
         return false;
     }

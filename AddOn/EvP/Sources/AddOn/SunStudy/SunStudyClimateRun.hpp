@@ -21,6 +21,7 @@
 // Blocking only: the caller runs it off the main thread.
 
 #include "SunStudy/SunStudyRustClimate.hpp"
+#include "SunStudy/SunStudyComfort.hpp"
 #include "SunStudy/SunStudySkyMask.hpp"
 
 #include <array>
@@ -43,6 +44,7 @@ struct ClimateRunRequest {
     std::vector<double> positions, normals; // 3 per sample
     std::vector<uint8_t> available;         // 1 traced, 0 excluded; empty: all traced
     std::vector<rust::ClimateInterval> intervals;
+    std::vector<ComfortWeather> comfortWeather; // empty skips the standing-person estimate
     SunSource sunSource = SunSource::Host;
     rust::SkyPatchSet set = rust::SkyPatchSet::Tregenza;
     double rotation = 0.0; // as rust::SkyPatches: the model frame's turn from true north
@@ -61,8 +63,9 @@ struct ClimateRunResult {
     // Exterior illuminance when asked: lux-hours and hours at or above the
     // threshold per sample and month, NaN for an excluded sample; else empty.
     std::vector<rust::Monthly> luxHours, hoursAbove;
-    std::vector<double> skyView; // geometric, open shares only
-    rust::ClimateReport report;  // over the traced samples
+    std::vector<double> skyView;        // geometric, open shares only
+    std::vector<ComfortSample> comfort; // zero valid hours for unavailable samples
+    rust::ClimateReport report;         // over the traced samples
     SunSource sunSource = SunSource::Host;
     rust::SkyPatchSet set = rust::SkyPatchSet::Tregenza;
     uint32_t cellsPerSide = 0;
@@ -79,6 +82,10 @@ bool RunClimate (const ITraversal& traversal, const ClimateRunRequest& request, 
 // Area-weighted mean of one month's values over `areas` (m2), skipping NaN
 // samples; NaN when nothing with area remains. `month` 0 = January.
 double AreaWeightedMean (const std::vector<rust::Monthly>& values, const std::vector<double>& areas, int month);
+
+// Convert a completed run's lux-hour buffer in place after element rollup.
+// The table and the mapped samples then use the same valid daylight hours.
+void ConvertToDaylightKlx (std::vector<rust::Monthly>& luxHours, const rust::ClimateReport& report);
 
 } // namespace evp::sunstudy
 

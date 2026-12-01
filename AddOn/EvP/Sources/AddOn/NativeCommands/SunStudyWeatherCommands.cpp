@@ -4,9 +4,12 @@
 #include "NativeCommands/SunStudyCommandsSupport.hpp"
 #include "NativeCommands/SunStudyWeatherCommands.hpp"
 #include "NativeCommands/SunStudyWeatherSun.hpp"
+#include "NativeCommands/SunStudyHudRunner.hpp"
 #include "SunStudy/SunStudyWeather.hpp"
+#include "SunStudy/SunStudyStore.hpp"
 
 #include <filesystem>
+#include <cmath>
 #include <vector>
 
 namespace geomsrv {
@@ -80,7 +83,112 @@ class CheckWeatherSunCommand : public MainThreadCommand {
     }
 };
 
+class RunElementClimateCommand : public MainThreadCommand {
+  public:
+    GS::String GetName () const override
+    {
+        return "RunElementClimate";
+    }
+    bool NeedsMainThread () const override
+    {
+        return false;
+    }
+    NativeCommandResult ExecuteNative (const GS::ObjectState& params, GS::ProcessControl&) const override
+    {
+        const auto id = sunstudysupport::ReadString (params, "studyId", "");
+        const auto file = sunstudysupport::ReadString (params, "weatherFile", "");
+        const int year = sunstudysupport::ReadInt (params, "year", 2026);
+        const double threshold = sunstudysupport::ReadDouble (params, "luxThreshold", 10000.0);
+        if (id.empty () || file.empty () || !(threshold > 0.0))
+            return NativeCommandResult::Failure (
+                "a completed surface study, weatherFile and positive lux threshold are required");
+        const auto record = evp::sunstudy::SunStudyStore::Get ().CompletedRecord (id);
+        if (!record || !record->traversal || (record->sampleGrid.areas.empty () && record->patchGrid.areas.empty ()))
+            return NativeCommandResult::Failure ("the study needs completed surface cells and a retained traversal");
+        auto weather = std::make_shared<evp::sunstudy::WeatherData> ();
+        std::string error;
+        if (!evp::sunstudy::ReadWeatherFile (std::filesystem::u8path (file), *weather, error))
+            return NativeCommandResult::Failure (Text (error));
+        sunstudyhud::RequestPlantingClimate (id, weather, year, threshold);
+        GS::ObjectState os;
+        os.Add ("studyId", Text (id));
+        os.Add ("sha256", Text (weather->identity.sha256));
+        return os;
+    }
+};
+
+class GetElementClimateCommand : public MainThreadCommand {
+  public:
+    GS::String GetName () const override
+    {
+        return "GetElementClimate";
+    }
+    bool NeedsMainThread () const override
+    {
+        return false;
+    }
+    NativeCommandResult ExecuteNative (const GS::ObjectState& params, GS::ProcessControl&) const override
+    {
+        const auto run = sunstudyhud::CurrentPlantingClimate ();
+        const auto id = sunstudysupport::ReadString (params, "studyId", "");
+        using State = sunstudyhud::PlantingClimate::State;
+        if (id.empty () || id != run.studyId || run.state == State::Idle)
+            return NativeCommandResult::Failure ("no retained climate run for this study");
+        if (run.state == State::Failed)
+            return NativeCommandResult::Failure (Text (run.error));
+        const auto record = evp::sunstudy::SunStudyStore::Get ().CompletedRecord (id);
+        if (!record || record->storeRevision != run.studyRevision)
+            return NativeCommandResult::Failure ("the climate run's study was released or replaced");
+        GS::ObjectState os;
+        os.Add ("studyId", Text (id));
+        os.Add ("sha256", Text (run.weatherSha256));
+        os.Add ("year", run.year);
+        os.Add ("luxThreshold", run.luxThreshold);
+        os.Add ("ready", run.state == State::Ready);
+        if (run.state != State::Ready || !run.elements)
+            return os;
+        os.Add ("station", Text (run.station));
+        os.Add ("skyModel", GS::UniString ("Perez 1993, Tregenza 145"));
+        os.Add ("comfortModel",
+                GS::UniString ("Standing isotropic diffuse, surfaces at air temperature, UTCI v0.002, COST 730"));
+        GS::Array<GS::ObjectState> rows;
+        for (const auto& [guid, element] : *run.elements)
+            for (size_t m = 0; m < 12; ++m) {
+                GS::ObjectState row;
+                row.Add ("guid", Text (guid));
+                row.Add ("month", GS::Int32 (m + 1));
+                if (std::isfinite (element.energyKwh[m]))
+                    row.Add ("irradiationKwhM2", element.energyKwh[m]);
+                if (std::isfinite (element.luxHours[m]))
+                    row.Add ("luxHours", element.luxHours[m]);
+                if (std::isfinite (element.comfortableHours[m])) {
+                    row.Add ("noStressHours", element.comfortableHours[m]);
+                    row.Add ("comfortValidHours", element.comfortValidHours[m]);
+                    row.Add ("comfortClampedHours", element.comfortClampedHours[m]);
+                }
+                rows.Push (row);
+            }
+        os.Add ("elementMonths", rows);
+        return os;
+    }
+};
+
 const NativeCommandRegistration kSunStudyWeatherRegistrations[] = {
+    { "RunElementClimate", &MakeRegisteredNativeCommand<RunElementClimateCommand>, false,
+      R"json({"type":"object","properties":{"studyId":{"type":"string"},"weatherFile":{"type":"string"},
+        "year":{"type":"integer"},"luxThreshold":{"type":"number","exclusiveMinimum":0}},
+        "required":["studyId","weatherFile"],"additionalProperties":false})json",
+      R"json({"type":"object","properties":{"studyId":{"type":"string"},"sha256":{"type":"string"}},
+        "required":["studyId","sha256"],"additionalProperties":false})json" },
+    { "GetElementClimate", &MakeRegisteredNativeCommand<GetElementClimateCommand>, false,
+      R"json({"type":"object","properties":{"studyId":{"type":"string"}},"required":["studyId"],"additionalProperties":false})json",
+      R"json({"type":"object","properties":{"studyId":{"type":"string"},"sha256":{"type":"string"},
+        "year":{"type":"integer"},"luxThreshold":{"type":"number"},"ready":{"type":"boolean"},"station":{"type":"string"},
+        "skyModel":{"type":"string"},"comfortModel":{"type":"string"},"elementMonths":{"type":"array","items":{"type":"object",
+        "properties":{"guid":{"type":"string"},"month":{"type":"integer"},"irradiationKwhM2":{"type":"number"},
+        "luxHours":{"type":"number"},"noStressHours":{"type":"number"},"comfortValidHours":{"type":"number"},
+        "comfortClampedHours":{"type":"number"}},"required":["guid","month"],"additionalProperties":false}}},
+        "required":["studyId","sha256","year","luxThreshold","ready"],"additionalProperties":false})json" },
     { "CheckWeatherSun", &MakeRegisteredNativeCommand<CheckWeatherSunCommand>, false,
       R"json({
             "type":"object",

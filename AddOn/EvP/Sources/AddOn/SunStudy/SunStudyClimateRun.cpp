@@ -1,4 +1,5 @@
 #include "SunStudy/SunStudyClimateRun.hpp"
+#include "SunStudy/SunStudyClimateElements.hpp"
 #include "SunStudy/ITraversal.hpp"
 
 #include <cmath>
@@ -28,6 +29,10 @@ bool RunClimate (const ITraversal& traversal, const ClimateRunRequest& request, 
                  const ClimateProgress& progress, ClimateRunResult& result, std::string& error)
 {
     const size_t count = request.positions.size () / 3;
+    if (!request.comfortWeather.empty () && request.comfortWeather.size () != request.intervals.size ()) {
+        error = "ClimateRun: comfort weather must match the light intervals";
+        return false;
+    }
     if (request.positions.size () % 3 != 0 || request.normals.size () != request.positions.size () ||
         (!request.available.empty () && request.available.size () != count)) {
         error = "ClimateRun: positions, normals and availability must describe the same samples";
@@ -70,6 +75,34 @@ bool RunClimate (const ITraversal& traversal, const ClimateRunRequest& request, 
         progress (0, total);
 
     size_t beamPasses = 0;
+    ClimateRunResult out;
+    std::vector<std::pair<size_t, ComfortView>> views;
+    std::vector<size_t> tilted;
+    std::vector<double> standingOrigins, up;
+    auto standingOptions = request.mask;
+    standingOptions.normalOffset = 0.0; // origins already lifted off their host surface
+    if (!request.comfortWeather.empty ()) {
+        out.comfort.resize (count);
+        for (size_t s = 0; s < index.size (); ++s) {
+            if (normals[3 * s + 2] >= 1.0 - 1e-8) {
+                views.emplace_back (s, StandingView (patches, &setup.open[s * patches.size ()]));
+                continue;
+            }
+            tilted.push_back (s);
+            for (size_t axis = 0; axis < 3; ++axis)
+                standingOrigins.push_back (positions[3 * s + axis] + normals[3 * s + axis] * request.mask.normalOffset);
+            up.insert (up.end (), { 0.0, 0.0, 1.0 });
+        }
+    }
+    std::vector<ComfortView> tiltedViews;
+    if (!tilted.empty ()) {
+        std::vector<uint8_t> open;
+        if (!TraceSkyMasks (traversal, standingOrigins, up, cells, patches.size (), standingOptions, cancelled, open,
+                            error))
+            return false;
+        for (size_t k = 0; k < tilted.size (); ++k)
+            tiltedViews.push_back (StandingView (patches, &open[k * patches.size ()]));
+    }
     std::vector<uint8_t> beam;
     for (size_t k = 0; k < total; ++k) {
         if (cancelled && cancelled ()) {
@@ -87,6 +120,18 @@ bool RunClimate (const ITraversal& traversal, const ClimateRunRequest& request, 
             error = "interval " + std::to_string (k) + ": " + error;
             return false;
         }
+        if (!request.comfortWeather.empty ()) {
+            ComfortInterval comfort (request.comfortWeather[k], interval);
+            for (const auto& [s, view] : views)
+                comfort.Add (view, !beam.empty () && beam[s] == uint8_t (rust::SkyPath::Open), out.comfort[index[s]]);
+            std::vector<uint8_t> standingBeam;
+            if (interval.NeedsBeam () && !tilted.empty () &&
+                !TraceBeam (traversal, standingOrigins, up, interval.sun, standingOptions, standingBeam, error))
+                return false;
+            for (size_t t = 0; t < tilted.size (); ++t)
+                comfort.Add (tiltedViews[t], !standingBeam.empty () && standingBeam[t] == uint8_t (rust::SkyPath::Open),
+                             out.comfort[index[tilted[t]]]);
+        }
         if (progress)
             progress (k + 1, total);
     }
@@ -95,7 +140,6 @@ bool RunClimate (const ITraversal& traversal, const ClimateRunRequest& request, 
     std::vector<rust::Monthly> dli;
     if (!run->Read (totals, error) || !run->DailyLightIntegral (request.par, dli, error))
         return false;
-    ClimateRunResult out;
     out.direct = Spread (totals.direct, index, count);
     out.diffuse = Spread (totals.diffuse, index, count);
     out.reflected = Spread (totals.reflected, index, count);
@@ -119,6 +163,18 @@ bool RunClimate (const ITraversal& traversal, const ClimateRunRequest& request, 
     return true;
 }
 
+void ConvertToDaylightKlx (std::vector<rust::Monthly>& luxHours, const rust::ClimateReport& report)
+{
+    rust::Monthly scale;
+    for (size_t m = 0; m < 12; ++m) {
+        const double valid = report.luxFileHours[m] + report.luxEfficacyHours[m];
+        scale[m] = valid > 0.0 ? 0.001 / valid : kNaN;
+    }
+    for (auto& sample : luxHours)
+        for (size_t m = 0; m < 12; ++m)
+            sample[m] *= scale[m];
+}
+
 double AreaWeightedMean (const std::vector<rust::Monthly>& values, const std::vector<double>& areas, int month)
 {
     if (month < 0 || month > 11)
@@ -132,6 +188,47 @@ double AreaWeightedMean (const std::vector<rust::Monthly>& values, const std::ve
         area += areas[s];
     }
     return area > 0.0 ? sum / area : kNaN;
+}
+
+std::map<std::string, ElementClimate> ClimateByElement (const ClimateRunResult& result,
+                                                        const std::vector<double>& areas,
+                                                        const std::vector<uint32_t>& groups,
+                                                        const std::vector<std::string>& guids)
+{
+    std::map<std::string, ElementClimate> sums, weights;
+    for (size_t s = 0; s < areas.size (); ++s) {
+        if (groups[s] >= guids.size () || guids[groups[s]].empty () || !(areas[s] > 0.0))
+            continue;
+        const auto& guid = guids[groups[s]];
+        auto& row = sums[guid];
+        auto& weight = weights[guid];
+        for (size_t m = 0; m < 12; ++m) {
+            const auto add = [&] (double v, double& sum, double& area) {
+                if (std::isfinite (v)) {
+                    sum += areas[s] * v;
+                    area += areas[s];
+                }
+            };
+            if (result.report.validHours[m] > 0.0)
+                add ((result.direct[s][m] + result.diffuse[s][m] + result.reflected[s][m]) * 0.001, row.energyKwh[m],
+                     weight.energyKwh[m]);
+            if (!result.luxHours.empty () && result.report.luxFileHours[m] + result.report.luxEfficacyHours[m] > 0.0)
+                add (result.luxHours[s][m], row.luxHours[m], weight.luxHours[m]);
+            if (!result.comfort.empty () && result.comfort[s].validHours[m] > 0.0) {
+                add (result.comfort[s].comfortableHours[m], row.comfortableHours[m], weight.comfortableHours[m]);
+                add (result.comfort[s].validHours[m], row.comfortValidHours[m], weight.comfortValidHours[m]);
+                add (result.comfort[s].clampedHours[m], row.comfortClampedHours[m], weight.comfortClampedHours[m]);
+            }
+        }
+    }
+    for (auto& [guid, row] : sums) {
+        const auto& weight = weights.at (guid);
+        for (auto field : { &ElementClimate::energyKwh, &ElementClimate::luxHours, &ElementClimate::comfortableHours,
+                            &ElementClimate::comfortValidHours, &ElementClimate::comfortClampedHours })
+            for (size_t m = 0; m < 12; ++m)
+                (row.*field)[m] = (weight.*field)[m] > 0.0 ? (row.*field)[m] / (weight.*field)[m] : std::nan ("");
+    }
+    return sums;
 }
 
 } // namespace evp::sunstudy

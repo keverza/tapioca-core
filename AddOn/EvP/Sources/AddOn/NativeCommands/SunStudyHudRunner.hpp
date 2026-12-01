@@ -12,6 +12,7 @@
 // thread; commands that need the host main thread go through MainThreadGate.
 
 #include "SunStudy/SunStudyCrownClearance.hpp"
+#include "SunStudy/SunStudyPlantingClimate.hpp"
 #include "SunStudy/SunStudyPlantingAreas.hpp"
 #include "SunStudy/SunStudyPointProfile.hpp"
 #include "SunStudy/SunStudyWeather.hpp"
@@ -392,41 +393,9 @@ PlantingRoom CurrentPlantingRoom ();
 // samples and occluders (SunStudyClimateRun). Area-weighted monthly figures
 // for the layer; climatic outputs only, the geometric sky view beside them.
 // One worker; asking for another study, file or year cancels the running one.
-struct PlantingClimate {
-    enum class State : uint8_t { Idle, Capturing, Tracing, Ready, Failed };
-    State state = State::Idle;
-    std::string studyId;
-    std::string weatherSha256;
-    int year = 0;
-    double luxThreshold = 0.0;  // lux: part of what was asked
-    size_t done = 0, total = 0; // intervals, while tracing
-    std::string error;          // Failed
-    // Ready.
-    std::string station;
-    double sunMeanDegrees = 0.0, sunMaxDegrees = 0.0; // the host check
-    size_t samples = 0;
-    std::array<double, 12> dli {};       // mol/m2/day, area-weighted mean; NaN without weather
-    std::array<double, 12> energyKwh {}; // kWh/m2 a month, area-weighted mean (direct + diffuse + reflected)
-    std::array<double, 12> coverage {};  // valid share of the month's weather hours; NaN without any
-    double skyView = 0.0;                // geometric, area-weighted mean, 0-1
-    double seconds = 0.0;
-    // The file check (#155 P3): how far the file's DNI and DHI rebuild its own
-    // GHI, (model - file) / file; NaN where a month does not compare. Shown,
-    // never absorbed into a figure above.
-    std::array<double, 12> closureMonthly {};
-    double closureAnnual = 0.0, closureTolerance = 0.0;
-    bool closureWithin = false;
-    // Per sample of the layer, January first, mol/m2/day; NaN without weather.
-    std::shared_ptr<const std::vector<std::array<double, 12>>> sampleDli;
-    // Exterior illuminance (#155 P4), area-weighted: the mean over daylight
-    // hours, klx, and the hours a day at or above the threshold; NaN without
-    // daylight. Weather lux, never a design sky's.
-    std::array<double, 12> daylightKlx {}, hoursAboveDay {};
-    double luxFileShare = 0.0;      // share of daylight hours from the file's illuminance fields
-    double luxUnavailableHours = 0; // daylight hours without radiation or file illuminance
-};
-void RequestPlantingClimate (const std::string& studyId, double layerHeight,
-                             std::shared_ptr<const evp::sunstudy::WeatherData> weather, int year, double luxThreshold);
+using PlantingClimate = evp::sunstudy::PlantingClimate;
+void RequestPlantingClimate (const std::string& studyId, std::shared_ptr<const evp::sunstudy::WeatherData> weather,
+                             int year, double luxThreshold);
 PlantingClimate CurrentPlantingClimate ();
 
 // ---- the DLI map on a planting layer (#278 Stage 5) -------------------------
@@ -440,13 +409,14 @@ PlantingClimate CurrentPlantingClimate ();
 constexpr double kPlantingDliRampTop = 10.0; // the hours ramp's top (ArchViz kSunRampTop)
 struct PlantingDli {
     bool shown = false;
+    bool daylightKlx = false;
     std::string studyId;
     int month = 0;
     double top = 0.0, largest = 0.0; // mol/m2/day
     size_t samples = 0, missing = 0; // missing: drawn as 0
     std::string displayError;
 };
-bool ShowPlantingDli (const std::string& studyId, int month, std::string& error);
+bool ShowPlantingClimateMap (const std::string& studyId, int month, bool daylightKlx, std::string& error);
 void HidePlantingDli (bool reshow);
 PlantingDli CurrentPlantingDli ();
 bool PlantingDliHeldHours (const std::string& studyId, std::vector<double>& hours);

@@ -1,5 +1,5 @@
 // A planting layer's daily light integral drawn in the viewer (#278 Stage 5,
-// #155): ShowPlantingDli, HidePlantingDli, CurrentPlantingDli and
+// #155): ShowPlantingClimateMap, HidePlantingDli, CurrentPlantingDli and
 // PlantingDliHeldHours, declared with the runner's other plain-value calls in
 // SunStudyHudRunner.hpp.
 //
@@ -166,21 +166,22 @@ void RestoreLocked (bool reshow)
 
 } // namespace
 
-bool ShowPlantingDli (const std::string& studyId, int month, std::string& error)
+bool ShowPlantingClimateMap (const std::string& studyId, int month, bool daylightKlx, std::string& error)
 {
 #if defined(TAPIOCA_GEOMETRY_RUST)
     error.clear ();
     const PlantingClimate climate = CurrentPlantingClimate ();
-    if (climate.state != PlantingClimate::State::Ready || climate.studyId != studyId || climate.sampleDli == nullptr) {
+    const auto& samples = daylightKlx ? climate.sampleDaylightKlx : climate.sampleDli;
+    if (climate.state != PlantingClimate::State::Ready || climate.studyId != studyId || !samples) {
         error = "weigh this layer by the weather first";
         return false;
     }
     ss::DliMap map;
-    if (!ss::BuildDliMap (*climate.sampleDli, month, map, error))
+    if (!ss::BuildDliMap (*samples, month, map, error))
         return false;
     uint64_t revision = 0;
     double keptMax = 0.0;
-    if (!plantinglayers::Find (studyId, revision, keptMax)) {
+    if (!plantinglayers::Find (studyId, revision, keptMax) || climate.studyRevision != revision) {
         error = "the layer is no longer kept";
         return false;
     }
@@ -228,6 +229,7 @@ bool ShowPlantingDli (const std::string& studyId, int month, std::string& error)
     held->keptMax = keptMax;
     held->shown = std::move (shown);
     held->view.shown = true;
+    held->view.daylightKlx = daylightKlx;
     held->view.studyId = studyId;
     held->view.month = month;
     held->view.top = map.top;
@@ -240,7 +242,8 @@ bool ShowPlantingDli (const std::string& studyId, int month, std::string& error)
 #else
     (void) studyId;
     (void) month;
-    error = "the DLI map needs the Rust study core";
+    (void) daylightKlx;
+    error = "the climate map needs the Rust study core";
     return false;
 #endif
 }

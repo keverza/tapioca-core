@@ -9,10 +9,10 @@
 // light classes stay geometry-only (direct-sun hours); the weather figures sit
 // beside them, labelled an estimate, never mixed in.
 //
-// The DLI map: the run's per-sample DLI for one month (or the mean of the
+// The climate map: per-sample DLI or mean daylight klx for one month (or the mean of the
 // months) drawn on the layer in the viewer through the layer's own study
 // (SunStudyHudPlantingDli.cpp), on the continuous ramp, with the classes'
-// bands off while it is shown. The hover reads DLI and the sample's own hours.
+// bands off while it is shown. The hover reads the selected quantity and the sample's own hours.
 //
 // RENDER THREAD. A weather file (about 1.5 MB) is parsed on the click that
 // picks it; the folder is listed on demand, never every frame.
@@ -119,6 +119,7 @@ void Load (pl::ClimateState& climate, int index)
     climate.fileNormals = lower (name).find ("normals") != std::string::npos ||
                           lower (data->identity.source).find ("normals") != std::string::npos;
     climate.data = std::move (data);
+    PrepareWeatherCharts (climate);
     ComputeSeason (climate);
 }
 
@@ -367,30 +368,33 @@ void DliMapControls (pl::PlantingHud& hud, const pl::Layer& layer, const sunstud
     const bool shownHere = dli.shown && dli.studyId == layer.studyId;
     bool on = shownHere;
     std::string error;
-    if (ImGui::Checkbox ("Show DLI on the layer##climatedli", &on)) {
-        if (on && !sunstudyhud::ShowPlantingDli (layer.studyId, hud.dliMonth, error))
+    bool lux = hud.mapDaylightKlx;
+    if (ImGui::Checkbox ("Exterior illuminance (daylight klx)", &lux)) {
+        if (!shownHere || sunstudyhud::ShowPlantingClimateMap (layer.studyId, hud.dliMonth, lux, error))
+            hud.mapDaylightKlx = lux;
+        hud.dliError = error;
+    }
+    if (ImGui::Checkbox (hud.mapDaylightKlx ? "Show klx on the layer##climatedli" : "Show DLI on the layer##climatedli",
+                         &on)) {
+        if (on && !sunstudyhud::ShowPlantingClimateMap (layer.studyId, hud.dliMonth, hud.mapDaylightKlx, error))
             hud.dliError = error;
         else if (!on)
             sunstudyhud::HidePlantingDli (true);
         if (on && error.empty ())
             hud.dliError.clear ();
     }
-    hudshell::ItemTip ("Draw each sample's daily light integral on the layer instead of its sun hours. The light "
+    hudshell::ItemTip ("Draw each sample's selected climate quantity on the layer instead of its sun hours. The light "
                        "classes, areas, Fit and Scheme keep reading the sun hours.");
     ImGui::SameLine ();
     ImGui::SetNextItemWidth (ImGui::GetFontSize () * 9.0f);
     if (ImGui::BeginCombo ("##climatedlimonth", DliMonthName (hud.dliMonth))) {
         for (int m = 0; m <= 12; ++m) {
-            if (m > 0 && std::isnan (run.dli[size_t (m - 1)]))
+            if (m > 0 && std::isnan ((hud.mapDaylightKlx ? run.daylightKlx : run.dli)[size_t (m - 1)]))
                 continue; // no weather that month
             if (ImGui::Selectable (DliMonthName (m), hud.dliMonth == m)) {
-                hud.dliMonth = m;
-                if (shownHere) {
-                    if (sunstudyhud::ShowPlantingDli (layer.studyId, m, error))
-                        hud.dliError.clear ();
-                    else
-                        hud.dliError = error;
-                }
+                if (!shownHere || sunstudyhud::ShowPlantingClimateMap (layer.studyId, m, hud.mapDaylightKlx, error))
+                    hud.dliMonth = m;
+                hud.dliError = error;
             }
         }
         ImGui::EndCombo ();
@@ -400,7 +404,8 @@ void DliMapControls (pl::PlantingHud& hud, const pl::Layer& layer, const sunstud
         hudshell::ErrorNotice (hud.dliError);
     if (!shownHere)
         return;
-    ImGui::TextDisabled ("Ramp 0 to %.0f mol/m2/day (largest %.1f). An estimate, as the table.", dli.top, dli.largest);
+    ImGui::TextDisabled ("Ramp 0 to %.0f %s (largest %.1f).", dli.top, dli.daylightKlx ? "daylight klx" : "mol/m2/day",
+                         dli.largest);
     if (dli.missing > 0)
         ImGui::TextDisabled ("%zu of %zu samples have no value for this month and are drawn as 0.", dli.missing,
                              dli.samples);
@@ -434,7 +439,7 @@ void WeatherLight (pl::PlantingHud& hud, const pl::ClimateState& climate)
     char label[96];
     std::snprintf (label, sizeof label, "Weigh the %.2f m layer by the weather##climaterun", layer.height);
     if (ImGui::Button (label))
-        sunstudyhud::RequestPlantingClimate (layer.studyId, layer.height, climate.data, hud.year, luxThreshold);
+        sunstudyhud::RequestPlantingClimate (layer.studyId, climate.data, hud.year, luxThreshold);
     ImGui::EndDisabled ();
     hudshell::ItemTip ("Every hour of the weather file on this layer: Archicad's sun for each hour, checked "
                        "against an independent calculation, then direct, sky and ground-reflected light per "
@@ -523,6 +528,7 @@ void WeatherLight (pl::PlantingHud& hud, const pl::ClimateState& climate)
                        "too little light that month to compare).");
     FileCheckLine (run);
     LuxSourceLine (run);
+    DrawClimateFigures (run);
     ImGui::TextDisabled ("Sky view %.2f (geometry). Estimate: ground taken as unshaded, everything that casts a "
                          "shadow treated as solid.",
                          run.skyView);
@@ -542,8 +548,9 @@ bool DliReading (const HudState& state, char* first, size_t firstSize, char* sec
     if (!dli.shown || dli.studyId != state.sunReadingStudy)
         return false;
     // The study's hours are DLI on the ramp: undo the scale.
-    std::snprintf (first, firstSize, "%s%.1f mol/m2/day (%s, estimate)", state.sunReadingNearest ? "~ " : "",
-                   state.sunReadingHours * dli.top / sunstudyhud::kPlantingDliRampTop, DliMonthName (dli.month));
+    std::snprintf (first, firstSize, "%s%.1f %s (%s)", state.sunReadingNearest ? "~ " : "",
+                   state.sunReadingHours * dli.top / sunstudyhud::kPlantingDliRampTop,
+                   dli.daylightKlx ? "daylight klx" : "mol/m2/day, estimate", DliMonthName (dli.month));
     double hours = 0.0;
     cls = -1;
     if (sunstudyhud::PlantingDliHeldHourAt (dli.studyId, state.sunReadingSample, hours)) {
@@ -598,6 +605,7 @@ void DrawClimateSection (HudState& state, const DiligentSceneStats& scene)
         WeatherLight (hud, climate);
     QualityLines (*climate.data);
     MonthlyCharts (*climate.data);
+    DrawWeatherCharts (climate);
     SeasonRow (hud);
     HardinessRow (climate);
 }

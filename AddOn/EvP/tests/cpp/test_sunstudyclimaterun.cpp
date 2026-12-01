@@ -4,6 +4,7 @@
 
 #include "SunStudy/CpuTraversal.hpp"
 #include "SunStudy/SunStudyClimateRun.hpp"
+#include "SunStudy/SunStudyClimateElements.hpp"
 #include "SunStudy/SunStudyWeather.hpp"
 
 #include <gtest/gtest.h>
@@ -106,6 +107,98 @@ ClimateRunRequest Request (const std::vector<ClimateInterval>& intervals)
 }
 
 } // namespace
+
+TEST (SunStudyClimateRun, ComfortReferenceAndClamping)
+{
+    ClimateInterval light;
+    light.hours = 0.25;
+    light.month = 4;
+    light.sun = { 0, 0, 1 };
+    light.dni = 600;
+    light.dhi = 80;
+    ComfortWeather weather { 25, 47.33, 1, 380 }; // 1.50 kPa at 25 C
+    ComfortInterval interval (weather, light);
+    bool clamped = true;
+    EXPECT_NEAR (interval.Utci (26, clamped), 24.73, 0.01);
+    EXPECT_FALSE (clamped);
+    ComfortSample sun, shade;
+    interval.Add ({ 1, .5 }, true, sun);
+    interval.Add ({ 1, .5 }, false, shade);
+    EXPECT_GT (sun.mrtSum[4], shade.mrtSum[4]);
+    EXPECT_GT (sun.utciSum[4], shade.utciSum[4]);
+    double sum = 0;
+    for (double h : sun.stressHours)
+        sum += h;
+    EXPECT_DOUBLE_EQ (sum, 0.25);
+    weather.wind10m = 0;
+    ComfortInterval (weather, light).Add ({}, false, shade);
+    EXPECT_DOUBLE_EQ (shade.clampedHours[4], .25);
+    weather.skyInfrared = std::nan ("");
+    ComfortInterval (weather, light).Add ({}, false, shade);
+    EXPECT_DOUBLE_EQ (shade.validHours[4], .5);
+    // At night in a uniform blackbody enclosure MRT equals surface temperature,
+    // even when a missing wind observation makes UTCI unavailable.
+    weather.wind10m = std::nan ("");
+    weather.skyInfrared = 5.670374419e-8 * std::pow (weather.airC + 273.15, 4);
+    light.dni = light.dhi = 0;
+    ComfortSample night;
+    ComfortInterval (weather, light).Add ({ 1, .5 }, false, night);
+    EXPECT_NEAR (night.mrtSum[4] / night.mrtHours[4], 25.0, 1e-10);
+    EXPECT_DOUBLE_EQ (night.validHours[4], 0);
+}
+
+TEST (SunStudyClimateRun, DaylightMapDistinguishesZeroLuxFromNoDaylightReading)
+{
+    std::vector<rust::Monthly> buffer { { 100000, 0 }, { 0, 0 } };
+    rust::ClimateReport report;
+    report.luxFileHours[0] = 1.5;
+    report.luxEfficacyHours[0] = 0.5;
+    report.luxUnavailableHours[0] = 2;
+    ConvertToDaylightKlx (buffer, report);
+    EXPECT_DOUBLE_EQ (buffer[0][0], 50.0);
+    EXPECT_DOUBLE_EQ (buffer[1][0], 0.0);
+    EXPECT_TRUE (std::isnan (buffer[0][1]));
+}
+
+TEST (SunStudyClimateRun, ElementRowsMergeMeshesByGuidAndWeightEachSampleByArea)
+{
+    ClimateRunResult result;
+    result.report.validHours[0] = result.report.luxFileHours[0] = 2;
+    result.direct = { { 1000 }, { 3000 } };
+    result.diffuse.resize (2);
+    result.reflected.resize (2);
+    result.luxHours = { { 200 }, { 400 } };
+    result.comfort.resize (2);
+    result.comfort[1].validHours[0] = 2;
+    result.comfort[1].comfortableHours[0] = 1;
+    const auto rows = ClimateByElement (result, { 1, 3 }, { 0, 1 }, { "host", "host" });
+    const auto& row = rows.at ("host");
+    EXPECT_DOUBLE_EQ (row.energyKwh[0], 2.5);
+    EXPECT_DOUBLE_EQ (row.luxHours[0], 350);
+    EXPECT_DOUBLE_EQ (row.comfortableHours[0], 1);
+    EXPECT_TRUE (std::isnan (row.energyKwh[1]));
+}
+
+TEST (SunStudyClimateRun, StandingComfortAtFacadeUsesTheUpperHemisphereAndKeepsMissingHoursOut)
+{
+    ClimateInterval interval;
+    interval.sun = { 0, 0, 1 };
+    interval.dni = 800;
+    interval.dhi = 120;
+    interval.hours = 0.5;
+    auto request = Request ({ interval, interval });
+    request.comfortWeather = { { 22, 50, 1, 360 }, { 22, 50, 1, std::nan ("") } };
+    request.positions[1] = -1; // wall sample directly under the overhang
+    ClimateRunResult result;
+    std::string error;
+    ASSERT_TRUE (RunClimate (*OverhangScene (), request, {}, {}, result, error)) << error;
+    ASSERT_EQ (result.comfort.size (), 3u);
+    EXPECT_DOUBLE_EQ (result.comfort[0].validHours[0], .5);
+    EXPECT_DOUBLE_EQ (result.comfort[1].validHours[0], .5);
+    EXPECT_DOUBLE_EQ (result.comfort[2].validHours[0], 0);
+    EXPECT_GT (result.comfort[1].mrtSum[0], result.comfort[0].mrtSum[0]);
+    EXPECT_GT (result.comfort[1].utciSum[0], result.comfort[0].utciSum[0]);
+}
 
 TEST (SunStudyClimateRun, WeatherRecordsLandOnTheProjectClock)
 {

@@ -15,6 +15,10 @@
 #include <string>
 #include <vector>
 
+namespace evp::sunstudy {
+struct PlantingClimate;
+}
+
 namespace geomsrv::archviz {
 
 struct HudState;
@@ -61,6 +65,9 @@ void RefreshLayerAreas (HudState& state);
 void OpenFolderInExplorer (const std::filesystem::path& folder);
 // The Light sub-tab's Climate section (DiligentHudPlantingClimate.cpp).
 void DrawClimateSection (HudState& state, const DiligentSceneStats& scene);
+void DrawClimateFigures (const evp::sunstudy::PlantingClimate& run);
+void PrepareWeatherCharts (planting::ClimateState& climate);
+void DrawWeatherCharts (planting::ClimateState& climate);
 // "Jan".."Dec" for 1-12, "mean of the months" for 0 (the DLI map's month).
 const char* DliMonthName (int month);
 // The hover reading while the DLI map is on the hovered study: DLI in `first`,

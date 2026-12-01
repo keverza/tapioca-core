@@ -38,7 +38,7 @@ constexpr int kSunCaptureTimeoutMs = 120000; // 8 784 host calls take ~0.4 s
 
 struct Want {
     std::string studyId;
-    double layerHeight = 0.0;
+    uint64_t studyRevision;
     std::shared_ptr<const ss::WeatherData> weather;
     int year = 2026;
     double luxThreshold = 0.0;
@@ -68,8 +68,9 @@ struct SunJob {
 void Publish (const Want& want, const std::function<void (PlantingClimate&)>& edit)
 {
     std::lock_guard<std::mutex> lock (gMutex);
-    if (gClimate.studyId == want.studyId && gClimate.year == want.year && want.weather &&
-        gClimate.weatherSha256 == want.weather->identity.sha256 && gClimate.luxThreshold == want.luxThreshold)
+    if (!gCancel.load () && gClimate.studyId == want.studyId && gClimate.studyRevision == want.studyRevision &&
+        gClimate.year == want.year && want.weather && gClimate.weatherSha256 == want.weather->identity.sha256 &&
+        gClimate.luxThreshold == want.luxThreshold)
         edit (gClimate);
 }
 
@@ -84,17 +85,26 @@ void Run (const Want& want)
     };
     const ss::WeatherData& weather = *want.weather;
     const auto record = ss::SunStudyStore::Get ().CompletedRecord (want.studyId);
-    if (record == nullptr || record->traversal == nullptr) {
+    if (record == nullptr || record->storeRevision != want.studyRevision || record->traversal == nullptr) {
         fail ("the layer's study is not complete or has no geometry");
         return;
     }
-    PlantingSite site;
+    ss::SunStudyStore::SampleCells site;
     std::string error;
-    if (!ReadPlantingSite (want.studyId, want.layerHeight, site, error)) {
+    if (!ss::SunStudyStore::Get ().Cells (want.studyId, site, error)) {
         fail (error);
         return;
     }
-    if (site.areas.size () * 3 != record->positions.size () || record->normals.size () != record->positions.size ()) {
+    if (site.patchDomain) {
+        // A span already names its element. Two meshes of the same element
+        // make a mesh index ambiguous, but not the owning GUID.
+        site.groups = site.owners;
+        site.meshGuids.clear ();
+        for (const auto& span : record->patchGrid.spans)
+            site.meshGuids.push_back (span.key.element);
+    }
+    if (site.areas.size () * 3 != record->positions.size () || site.groups.size () != site.areas.size () ||
+        record->normals.size () != record->positions.size ()) {
         fail ("the layer's samples and areas do not match");
         return;
     }
@@ -164,6 +174,9 @@ void Run (const Want& want)
         interval.dayOfYear = instant.dayOfYear;
         interval.month = int (r.month) - 1;
         request.intervals.push_back (interval);
+        request.comfortWeather.push_back (
+            { r.Get (ss::WeatherField::DryBulb), r.Get (ss::WeatherField::RelativeHumidity),
+              r.Get (ss::WeatherField::WindSpeed), r.Get (ss::WeatherField::HorizontalInfrared) });
     }
     Publish (want, [&] (PlantingClimate& c) {
         c.state = PlantingClimate::State::Tracing;
@@ -183,6 +196,28 @@ void Run (const Want& want)
 
     // The layer's figures.
     PlantingClimate figures;
+    auto elements = std::make_shared<const std::map<std::string, ss::ElementClimate>> (
+        ss::ClimateByElement (result, site.areas, site.groups, site.meshGuids));
+    double area = 0.0;
+    ss::rust::Monthly mrtAreaHours {};
+    for (size_t s = 0; s < result.comfort.size (); ++s) {
+        const auto& sample = result.comfort[s];
+        const double a = site.areas[s];
+        if (!(a > 0.0))
+            continue;
+        area += a;
+        for (size_t m = 0; m < 12; ++m) {
+            figures.mrtC[m] += a * sample.mrtSum[m];
+            mrtAreaHours[m] += a * sample.mrtHours[m];
+            figures.utciC[m] += a * sample.utciSum[m];
+            figures.comfortCoverage[m] += a * sample.validHours[m];
+            figures.clampedHours[m] += a * sample.clampedHours[m];
+        }
+        for (size_t b = 0; b < figures.stressHours.size (); ++b)
+            figures.stressHours[b] += a * sample.stressHours[b];
+    }
+    for (double& h : figures.stressHours)
+        h = area > 0.0 ? h / area : std::nan ("");
     std::vector<ss::rust::Monthly> totals (result.direct.size ());
     for (size_t s = 0; s < totals.size (); ++s)
         for (size_t m = 0; m < 12; ++m)
@@ -194,11 +229,17 @@ void Run (const Want& want)
             viewArea += site.areas[s];
         }
     const double nan = std::numeric_limits<double>::quiet_NaN ();
+    ss::ConvertToDaylightKlx (result.luxHours, result.report);
     for (int m = 0; m < 12; ++m) {
         figures.dli[size_t (m)] = ss::AreaWeightedMean (result.dli, site.areas, m);
         figures.energyKwh[size_t (m)] = ss::AreaWeightedMean (totals, site.areas, m);
         const double valid = result.report.validHours[size_t (m)];
         const double all = valid + result.report.missingHours[size_t (m)];
+        const double areaHours = figures.comfortCoverage[m];
+        figures.mrtC[m] = mrtAreaHours[m] > 0.0 ? figures.mrtC[m] / mrtAreaHours[m] : nan;
+        figures.utciC[m] = areaHours > 0.0 ? figures.utciC[m] / areaHours : nan;
+        figures.comfortCoverage[m] = area > 0.0 ? areaHours / area : nan;
+        figures.clampedHours[m] = area > 0.0 ? figures.clampedHours[m] / area : nan;
         figures.coverage[size_t (m)] = all > 0.0 ? valid / all : nan;
         // Illuminance: lux-hours over the daylight hours that had it, and the
         // hours above over the month's days in the file.
@@ -210,7 +251,7 @@ void Run (const Want& want)
             figures.hoursAboveDay[size_t (m)] = nan;
             continue;
         }
-        figures.daylightKlx[size_t (m)] = ss::AreaWeightedMean (result.luxHours, site.areas, m) / daylight / 1000.0;
+        figures.daylightKlx[size_t (m)] = ss::AreaWeightedMean (result.luxHours, site.areas, m);
         figures.hoursAboveDay[size_t (m)] = ss::AreaWeightedMean (result.hoursAbove, site.areas, m) / days;
     }
     double fileHours = 0.0, lightHours = 0.0, unavailable = 0.0;
@@ -233,6 +274,13 @@ void Run (const Want& want)
         c.skyView = viewArea > 0.0 ? viewSum / viewArea : nan;
         c.seconds = seconds;
         c.sampleDli = sampleDli;
+        c.elements = elements;
+        c.mrtC = figures.mrtC;
+        c.utciC = figures.utciC;
+        c.comfortCoverage = figures.comfortCoverage;
+        c.clampedHours = figures.clampedHours;
+        c.stressHours = figures.stressHours;
+        c.sampleDaylightKlx = std::make_shared<const std::vector<ss::rust::Monthly>> (std::move (result.luxHours));
         c.closureMonthly = result.report.closureMonthly;
         c.closureAnnual = result.report.closureAnnual;
         c.closureTolerance = result.report.closureTolerance;
@@ -274,22 +322,26 @@ void Worker ()
 
 } // namespace
 
-void RequestPlantingClimate (const std::string& studyId, double layerHeight,
-                             std::shared_ptr<const evp::sunstudy::WeatherData> weather, int year, double luxThreshold)
+void RequestPlantingClimate (const std::string& studyId, std::shared_ptr<const evp::sunstudy::WeatherData> weather,
+                             int year, double luxThreshold)
 {
     if (studyId.empty () || weather == nullptr)
         return;
+    const auto record = ss::SunStudyStore::Get ().CompletedRecord (studyId);
+    const uint64_t revision = record ? record->storeRevision : 0;
     std::lock_guard<std::mutex> lock (gMutex);
-    if (gClimate.studyId == studyId && gClimate.year == year && gClimate.weatherSha256 == weather->identity.sha256 &&
-        gClimate.luxThreshold == luxThreshold && gClimate.state != PlantingClimate::State::Idle)
-        return; // running, done, or failed for good: asked once per study, file, year and threshold
+    if (gClimate.studyId == studyId && gClimate.studyRevision == revision && gClimate.year == year &&
+        gClimate.weatherSha256 == weather->identity.sha256 && gClimate.luxThreshold == luxThreshold &&
+        gClimate.state != PlantingClimate::State::Idle && gClimate.state != PlantingClimate::State::Failed)
+        return;
     gClimate = PlantingClimate ();
     gClimate.studyId = studyId;
+    gClimate.studyRevision = revision;
     gClimate.weatherSha256 = weather->identity.sha256;
     gClimate.year = year;
     gClimate.luxThreshold = luxThreshold;
     gClimate.state = PlantingClimate::State::Capturing;
-    gWant = Want { studyId, layerHeight, std::move (weather), year, luxThreshold };
+    gWant = Want { studyId, revision, std::move (weather), year, luxThreshold };
     gCancel = true; // a run for something else stops; the worker then takes this one
     if (gWorkerRunning)
         return;
