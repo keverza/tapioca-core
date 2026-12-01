@@ -609,6 +609,38 @@ TEST (SunStudyClimateRun, AShadedWallMatchesRadianceWhenFixturesAreProvided)
         ClimateRunResult result;
         ASSERT_TRUE (RunClimate (*scene, request, {}, {}, result, error)) << error;
 
+        // Optional per-interval ledger for diagnosing a monthly reference gap.
+        // Re-run the same sensor with one interval; do not infer hourly sky
+        // irradiation by apportioning the monthly sum.
+        if (const char* output = std::getenv ("TAPIOCA_RADIANCE_INTERVAL_DIR")) {
+            std::ofstream csv (std::filesystem::u8path (output) / (entry.path ().stem ().string () + ".csv"));
+            ASSERT_TRUE (csv.is_open ());
+            csv.precision (15);
+            csv << "month,day,midpointHour,altitudeDeg,dni,dhi,tapiocaSkyWhM2,radianceSkyWhM2\n";
+            ClimateRunRequest one = request;
+            one.intervals.resize (1);
+            std::array<double, 12> reconstructed {};
+            for (size_t t = 0; t < kept.size (); ++t) {
+                const auto k = kept[t];
+                const auto& step = wea.steps[k];
+                one.intervals[0] = request.intervals[t];
+                double ours = 0.0;
+                if (step.dhi > 0) {
+                    ClimateRunResult hourly;
+                    ASSERT_TRUE (RunClimate (*scene, one, {}, {}, hourly, error)) << error;
+                    ours = hourly.diffuse[0][size_t (step.month - 1)];
+                }
+                reconstructed[size_t (step.month - 1)] += ours;
+                csv << step.month << ',' << step.day << ',' << step.hour << ','
+                    << std::asin (one.intervals[0].sun[2]) * 180.0 / std::acos (-1.0) << ',' << step.dni << ','
+                    << step.dhi << ',' << ours << ',' << wall[k] << '\n';
+            }
+            csv.close ();
+            ASSERT_TRUE (csv.good ());
+            for (size_t m = 0; m < 12; ++m)
+                EXPECT_NEAR (reconstructed[m], result.diffuse[0][m], 1e-6);
+        }
+
         std::array<double, 12> theirs {};
         for (size_t k : kept)
             theirs[size_t (wea.steps[k].month - 1)] += wall[k]; // W/m2 over one hour: Wh/m2
