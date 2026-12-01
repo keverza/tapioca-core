@@ -109,11 +109,10 @@ endforeach ()
 
 # Explicit Common is required by consumers: GraphicsEngineD3D11 links it
 # privately, so RefCntAutoPtr.hpp would otherwise not propagate.
-set (DILIGENT_PROBE_LIBS
+set (DILIGENT_LIBS
     Diligent-Common
     Diligent-GraphicsEngineD3D11-static
-    # RE51.D1 only: an isolated, explicitly invoked D3D12 feasibility probe.
-    # The production viewport remains D3D11 until RE51.D2 is accepted.
+    # Production viewports support D3D12 and can fall back to D3D11.
     Diligent-GraphicsEngineD3D12-static
     # GraphicsTools is what DiligentFX's components are built on (RenderStateCache,
     # MapHelper, CommonlyUsedStates) and it is linked PRIVATELY by the engine, so

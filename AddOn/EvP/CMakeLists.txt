@@ -383,7 +383,7 @@ target_include_directories (${ADDON_LIB} SYSTEM PRIVATE
 file (GLOB ModuleFolders ${AC_API_DEVKIT_DIR}/Support/Modules/*)
 target_include_directories (${ADDON_LIB} SYSTEM PRIVATE ${ModuleFolders})
 
-target_link_libraries (${ADDON_LIB} ${DILIGENT_PROBE_LIBS} ${TAPIOCA_TEXT_LIBS} TapiocaClipper2 TapiocaQuickJs)
+target_link_libraries (${ADDON_LIB} ${DILIGENT_LIBS} ${TAPIOCA_TEXT_LIBS} TapiocaClipper2 TapiocaQuickJs)
 if (TAPIOCA_LINK_RUST_GEOMETRY)
     TapiocaLinkRustCore (${ADDON_LIB} PLAIN)
     target_compile_definitions (${ADDON_LIB} PRIVATE TAPIOCA_GEOMETRY_RUST=1)

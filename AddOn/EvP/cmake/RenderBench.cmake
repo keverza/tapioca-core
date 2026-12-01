@@ -30,7 +30,7 @@ target_include_directories (TapiocaRenderBench PRIVATE ${AddOnSourcesFolder} "${
 target_include_directories (TapiocaRenderBench SYSTEM PRIVATE ${GLM_INC} ${NANORT_INC} ${EARSTRIP_INC}
     "${DILIGENT_DIR}/DiligentTools/ThirdParty/stb")
 target_compile_definitions (TapiocaRenderBench PRIVATE NOMINMAX TAPIOCA_RENDER_BENCH=1)
-target_link_libraries (TapiocaRenderBench PRIVATE ${DILIGENT_PROBE_LIBS} TapiocaClipper2 d3dcompiler dxguid gdi32 dcomp dbghelp)
+target_link_libraries (TapiocaRenderBench PRIVATE ${DILIGENT_LIBS} TapiocaClipper2 d3dcompiler dxguid gdi32 dcomp dbghelp)
 if(TARGET TapiocaCoreFfi)
     target_link_libraries(TapiocaRenderBench PRIVATE TapiocaCoreFfi)
     target_compile_definitions(TapiocaRenderBench PRIVATE TAPIOCA_REPORT_FIXTURE=1)

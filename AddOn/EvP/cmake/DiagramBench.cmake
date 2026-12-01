@@ -35,7 +35,7 @@ target_include_directories (TapiocaDiagramBench PRIVATE ${AddOnSourcesFolder} "$
 target_include_directories (TapiocaDiagramBench SYSTEM PRIVATE ${GLM_INC} ${NANORT_INC} ${EARSTRIP_INC}
     "${DILIGENT_DIR}/DiligentTools/ThirdParty/stb")
 target_compile_definitions (TapiocaDiagramBench PRIVATE NOMINMAX TAPIOCA_RENDER_BENCH=1)
-target_link_libraries (TapiocaDiagramBench PRIVATE ${DILIGENT_PROBE_LIBS} TapiocaClipper2 d3dcompiler dxguid gdi32 dcomp
+target_link_libraries (TapiocaDiagramBench PRIVATE ${DILIGENT_LIBS} TapiocaClipper2 d3dcompiler dxguid gdi32 dcomp
     dbghelp)
 if (MSVC)
     target_link_options (TapiocaDiagramBench PRIVATE /FORCE:UNRESOLVED)
