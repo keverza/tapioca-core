@@ -155,9 +155,8 @@ bool DiligentScene::Init (Diligent::IRenderDevice* device, uint32_t colorBufferF
         return false;
     }
 
-    // ⚠️ THIS LAYOUT AND ArchVizVertex ARE ONE CONTRACT, exactly as
-    // varying.def.sc was on the bgfx side. A mismatch does not fail: it reads
-    // the wrong bytes, and the model renders confidently wrong.
+    // Keep this input layout in sync with ArchVizVertex. A mismatch can
+    // read the wrong bytes without a shader compile error.
     const Diligent::LayoutElement layout[] = {
         Diligent::LayoutElement { 0, 0, 3, Diligent::VT_FLOAT32, Diligent::False }, // position
         Diligent::LayoutElement { 1, 0, 3, Diligent::VT_FLOAT32, Diligent::False }, // normal
@@ -233,7 +232,7 @@ bool DiligentScene::Init (Diligent::IRenderDevice* device, uint32_t colorBufferF
                 gp.DSVFormat = static_cast<Diligent::TEXTURE_FORMAT> (depthBufferFormat);
                 gp.PrimitiveTopology = Diligent::PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
                 gp.RasterizerDesc.CullMode = ToDiligentCull (cull);
-                gp.RasterizerDesc.FrontCounterClockwise = Diligent::False; // bgfx's setting
+                gp.RasterizerDesc.FrontCounterClockwise = Diligent::False;
                 gp.DepthStencilDesc.DepthEnable = Diligent::True;
                 // ⚠️ THE TRANSPARENT PASS DOES NOT WRITE DEPTH. See the header: a
                 // pane of glass that writes depth hides the room behind it.

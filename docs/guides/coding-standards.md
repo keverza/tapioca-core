@@ -388,7 +388,7 @@ Three conventions coexist in one folder:
 | File | Convention |
 |---|---|
 | `build_29.ps1`, `generate_project_29.ps1` | snake_case + version suffix |
-| `sync-commands.ps1`, `provision-runtime.ps1`, `build-magnum.ps1`, `tests/cpp/run-tests.ps1`, `tools/shaderc/build-shaderc.ps1`, `tools/shaderc/compile-shaders.ps1` | kebab-case, lowercase |
+| `sync-commands.ps1`, `provision-runtime.ps1`, `build-magnum.ps1`, `tests/cpp/run-tests.ps1` | kebab-case, lowercase |
 | `Find-CMake.ps1`, `Find-VSToolset.ps1`, `EvP-Environment.ps1` | PowerShell Verb-Noun, PascalCase |
 
 **The cost of a rename: 261 occurrences of those four script names across 75
@@ -423,8 +423,6 @@ scripts only** — nothing else here is Archicad-version-bound.
 | `provision-runtime.ps1` | `Install-Runtime.ps1` | `Install` ✓ (`Provision` is **not** approved) |
 | `build-magnum.ps1` | `Build-Magnum.ps1` | ✓ |
 | `tests/cpp/run-tests.ps1` | `Invoke-CppTests.ps1` | `Invoke` ✓ |
-| `tools/shaderc/build-shaderc.ps1` | `Build-Shaderc.ps1` | ✓ |
-| `tools/shaderc/compile-shaders.ps1` | `Build-Shaders.ps1` | ✓ |
 | `Find-CMake.ps1`, `Find-VSToolset.ps1` | unchanged | ✓ |
 | `EvP-Environment.ps1` | unchanged (dot-sourced env, not a command) | n/a |
 
@@ -454,11 +452,9 @@ PEP 8 for modules. **Do not touch it.** The normalisation is PowerShell-only.
    ⚠️ `@args` splatting and the `exit $LASTEXITCODE` are both load-bearing —
    `Build-AddOn29.ps1` takes a positional config plus `-SkipArchCheck`, and callers
    check the exit code.
-   On Windows, `build-magnum.ps1`/`Build-Magnum.ps1`, `sync-commands.ps1`/`Sync-Commands.ps1`,
-   and `build-shaderc.ps1`/`Build-Shaderc.ps1` differ only by case. NTFS cannot store a
-   separate shim for those pairs, so the canonical implementation is also the permanent
-   case-insensitive alias; the five names that differ on disk use the forwarding shim
-   above.
+   On Windows, `build-magnum.ps1`/`Build-Magnum.ps1` and
+   `sync-commands.ps1`/`Sync-Commands.ps1` differ only by case. The canonical
+   implementation also serves as the case-insensitive alias for those pairs.
 4. **Scripted doc sweep**, separate commit: rewrite the references across the
    non-memory `.md` files. **Exclude `private notes `** (regenerated, must not be hand-edited) and
    `.claude/skills/` + `.agents/skills/` unless you also intend to own those.

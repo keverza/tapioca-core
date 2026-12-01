@@ -76,9 +76,7 @@
 #   tapir-archicad-automation-main 52 MB Tapir source (grep before speccing writes)
 #   archicad27-api-devkit                older-API comparisons
 #
-# NOT needed for a normal build: shaderc (built on demand by
-# tools/shaderc/Build-Shaderc.ps1 — the compiled shaders ShadersBin/*.bin.h ARE
-# checked in), and the experimental trees (magnum-*, filament-main, three.js-dev,
+# NOT needed for a normal build: experimental trees (magnum-*, filament-main, three.js-dev,
 # OpenUSD-dev, LumixEngine-master, crown-*, …). Skip them if disk is tight.
 #
 # ---------------------------------------------------------------------------- #

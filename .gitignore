@@ -67,12 +67,6 @@ opencode.json
 
 /archive/experiments/*/build/
 
-# shaderc is a BUILD-TIME tool, built on demand by tools/shaderc/Build-Shaderc.ps1.
-# Its binary and build tree are not artefacts anyone should be pulling; the
-# shaders it produces (ShadersBin/*.bin.h) ARE checked in, which is what makes
-# an ordinary Build-AddOn29.ps1 independent of it.
-AddOn/EvP/tools/shaderc/bin/
-AddOn/EvP/tools/shaderc/build/
 /dump
 
 !AddOn/reference/

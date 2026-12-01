@@ -3,22 +3,10 @@
 
 // ArchViz/DiligentShaders — the mesh shader pair, in HLSL, embedded.
 //
-// The bgfx path compiled `Shaders/*.sc` with shaderc into `ShadersBin/*.bin.h`
-// byte arrays. Diligent's D3D11 backend always has the HLSL compiler, so these
-// are compiled at device-init time from the source below. That trades ~2 ms of
-// startup for deleting an offline build step, a toolchain and a class of bug
-// where the checked-in blob and the source disagree. When shipping wants
-// precompiled DXBC, `ShaderCreateInfo::ByteCode` takes it and only this file
-// changes.
+// Diligent compiles the embedded HLSL when it initializes the scene.
 //
-// ⚠️ THIS IS NO LONGER A LINE-FOR-LINE PORT OF `fs_archviz_mesh.sc`. It was, and
-// the port was faithful, and the result was reported live as "the building is
-// there, materials roughly match, and the shading still looks flat". That report
-// was correct and the shader was not broken: constant-ambient Lambert gives every
-// surface of a given orientation exactly one value, so a wall is one flat colour
-// from top to bottom and nothing indicates that the building has an inside, a
-// recess or a soffit. Two things carry almost all of the difference, and both
-// are here now:
+// Constant-ambient Lambert gives every surface of a given orientation the
+// same lighting. Two terms give the scene depth:
 //
 //   HEMISPHERIC AMBIENT instead of a constant floor. Ambient light does not
 //   arrive equally from every direction: the sky is bright and the ground is
@@ -29,9 +17,6 @@
 //   A SHADOW MAP. Without it a building cannot occlude itself, so the courtyard
 //   is as bright as the roof and there is nothing on the ground to say how tall
 //   anything is.
-//
-// The bgfx shaders are NOT being kept in step with this. They are the old
-// renderer, on the way out; when they go, this comment goes with them.
 //
 // Things about the HLSL that are easy to get wrong and silent when wrong:
 //
@@ -63,12 +48,9 @@
 namespace geomsrv {
 namespace archviz {
 
-// The cbuffer's C++ half. ⚠️ FIELD ORDER IS AN ABI with kArchVizMeshVS/PS
-// below, exactly as Uniforms.hpp is with uniforms.sh. Append, never insert.
+// Keep the field order and packing in sync with the HLSL constant buffers.
 struct DiligentSceneConstants {
     float viewProj[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
-    // The same three vec4s as ArchVizParams, laid out identically so the
-    // producer side is shared with the bgfx path.
     float sunDir[3] = { 0.0f, 0.0f, 1.0f };
     float ambient = 0.35f;
     float baseColor[4] = { 1.0f, 1.0f, 1.0f, 1.0f };
@@ -3145,7 +3127,7 @@ void main (in PSInput psIn, out PSOutput psOut)
 
     // Two-sided, but NOT abs(dot(n, l)): that lights a north wall as brightly
     // as a south one and throws the sun's direction away. Flip the normal
-    // toward the viewer instead. See fs_archviz_mesh.sc for the full account.
+    // toward the viewer instead.
     float3 v = normalize (g_eyePos.xyz - psIn.worldPos);
     if (dot (n, v) < 0.0)
         n = -n;

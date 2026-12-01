@@ -3,11 +3,8 @@
 
 // The one vertex format ArchViz's mesh shader reads.
 //
-// ⚠️ THIS STRUCT AND Shaders/varying.def.sc ARE ONE CONTRACT. shaderc stamps a
-// bgfx::VertexLayout into every compiled blob from the varying file; if the two
-// disagree the shader does not fail, it reads the wrong bytes — which renders as
-// geometry that is subtly, confidently wrong. Change one, change the other, and
-// re-run tools/shaderc/Build-Shaders.ps1.
+// Keep this layout in sync with the Diligent input layout in DiligentScene.cpp.
+// A mismatch can read the wrong bytes without a shader compile error.
 //
 // Fields the plan's §6.7 lists but this does NOT have yet, deliberately:
 //   u,v        — arrives with textures, in Phase 6
@@ -31,18 +28,18 @@ struct ArchVizVertex {
     // (plan §6.4). The axis swap (x,y,z)->(x,z,y) that looks equivalent is a
     // MIRROR — determinant -1 — and reverses every triangle's winding against
     // its normals. That has shipped in this repo once.
-    float    x, y, z;
+    float x, y, z;
     // Archicad's TRUE per-corner normal, as VertexWeld produced it. Not
     // averaged: averaging shades a flat box like a sphere, which also shipped
     // once (plan §3).
-    float    nx, ny, nz;
-    // Material colour resolved at extraction time, ABGR as bgfx packs it.
+    float nx, ny, nz;
+    // Material colour as 0xAABBGGRR (RGBA bytes on little-endian hosts).
     uint32_t abgr;
 };
 
 static_assert (sizeof (ArchVizVertex) == 28, "the shader's layout assumes a packed 28-byte vertex");
 
-}   // namespace archviz
-}   // namespace geomsrv
+} // namespace archviz
+} // namespace geomsrv
 
 #endif

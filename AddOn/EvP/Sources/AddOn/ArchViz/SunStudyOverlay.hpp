@@ -32,9 +32,8 @@
 // So the side car is one record per RENDERED TRIANGLE carrying that face's own
 // cell lattice, and the pixel shader maps its interpolated world position into
 // it — the same affine map `SunStudySampler::FaceLayout` was written to make
-// possible, evaluated where the face is unambiguous. It costs no vertex
-// bandwidth, needs no change to `Shaders/varying.def.sc`, and is bound by one
-// pass only.
+// possible, evaluated where the face is unambiguous. The record is bound in
+// one pass and leaves the vertex format unchanged.
 //
 // ⚠️ AND IT IS INDEXED BY THE MATERIAL-REORDERED TRIANGLE, NOT THE SOURCE ONE.
 // `BuildMaterialGroups` sorts triangles by material before upload, so

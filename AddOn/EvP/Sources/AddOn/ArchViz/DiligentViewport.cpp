@@ -34,7 +34,6 @@
 #include "ArchViz/HardwareInput.hpp"
 #include "ArchViz/InputRingBuffer.hpp"
 #include "ArchViz/MatrixMath.hpp"
-#include "ArchViz/Uniforms.hpp"
 #include "ArchViz/ViewerPlanMode.hpp"
 #include "ArchViz/ViewerEditorDraw.hpp"
 #include "ArchViz/ViewpointStudyController.hpp"

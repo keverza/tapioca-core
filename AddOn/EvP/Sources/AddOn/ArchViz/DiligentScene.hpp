@@ -46,7 +46,6 @@
 #include "ArchViz/SceneCmdQueue.hpp"
 #include "ArchViz/GhPreviewLayer.hpp"  // GhPreviewLayer::DrawParams
 #include "ArchViz/StorySliceLayer.hpp" // StorySliceLayer::DrawParams
-#include "ArchViz/Uniforms.hpp"
 #include "ArchViz/ViewerMemory.hpp"
 #include "ArchViz/ViewerSettings.hpp"
 
