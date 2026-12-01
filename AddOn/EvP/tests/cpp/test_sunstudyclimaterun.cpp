@@ -218,6 +218,60 @@ TEST (SunStudyClimateRun, WeatherRecordsLandOnTheProjectClock)
     EXPECT_FALSE (bad[0].valid);
 }
 
+TEST (SunStudyClimateRun, WindowMonthlyFiguresMatchIndividuallyTracedFacadeSamples)
+{
+    const auto scene = OverhangScene ();
+    ClimateRunRequest window;
+    window.positions = { 0, 0, 0, 0, -4, 0 };
+    window.normals = { 0, -1, 0, 0, -1, 0 };
+    window.luxThreshold = 10000;
+    ClimateInterval noon;
+    noon.sun = { 0, -0.6, 0.8 };
+    noon.dni = 800;
+    noon.dhi = 100;
+    noon.fileLux = { 80000, 80000, 14000 };
+    noon.hours = .25;
+    noon.month = 5;
+    window.intervals = { noon, noon };
+    window.intervals.back ().month = 6;
+    window.comfortWeather = { { 20, 50, 1, 360 }, { 20, 50, std::nan (""), 360 } };
+    std::string error;
+    ClimateRunResult both;
+    ASSERT_TRUE (RunClimate (*scene, window, {}, {}, both, error)) << error;
+    const auto rows = ClimateByElement (both, { 1, 3 }, { 0, 1 }, { "window", "window" });
+    ASSERT_EQ (rows.size (), 1u);
+    const auto& row = rows.at ("window");
+
+    std::array<ClimateRunResult, 2> point;
+    for (size_t s = 0; s < point.size (); ++s) {
+        auto one = window;
+        one.positions.assign (window.positions.begin () + 3 * s, window.positions.begin () + 3 * s + 3);
+        one.normals.resize (3);
+        ASSERT_TRUE (RunClimate (*scene, one, {}, {}, point[s], error)) << error;
+    }
+    ASSERT_GT (point[1].luxHours[0][5], point[0].luxHours[0][5]);
+    for (size_t m : { 5u, 6u }) {
+        double wh = 0, luxHours = 0, comfortable = 0;
+        for (size_t s = 0; s < point.size (); ++s) {
+            const auto& p = point[s];
+            const double fraction = s == 0 ? .25 : .75;
+            wh += fraction * (p.direct[0][m] + p.diffuse[0][m] + p.reflected[0][m]);
+            luxHours += fraction * p.luxHours[0][m];
+            comfortable += fraction * p.comfort[0].comfortableHours[m];
+        }
+        EXPECT_NEAR (row.energyKwh[m], wh / 1000, 1e-10);
+        EXPECT_NEAR (row.luxHours[m], luxHours, 1e-6);
+        if (m == 5) {
+            EXPECT_DOUBLE_EQ (row.comfortableHours[m], comfortable);
+            EXPECT_DOUBLE_EQ (row.comfortValidHours[m], .25);
+        }
+        else {
+            EXPECT_TRUE (std::isnan (row.comfortableHours[m]));
+        }
+    }
+    EXPECT_TRUE (std::isnan (row.energyKwh[0]));
+}
+
 TEST (SunStudyClimateRun, TheCrossCheckRefusesASunAnHourOff)
 {
     std::vector<WeatherInstant> instants;
