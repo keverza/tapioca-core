@@ -362,21 +362,21 @@ void LuxSourceLine (const sunstudyhud::PlantingClimate& run)
 }
 
 // The DLI map on the shown layer: a tick, the month, and its ramp.
-void DliMapControls (pl::PlantingHud& hud, const pl::Layer& layer, const sunstudyhud::PlantingClimate& run)
+void DliMapControls (pl::PlantingHud& hud, const std::string& studyId, const sunstudyhud::PlantingClimate& run)
 {
     const sunstudyhud::PlantingDli dli = sunstudyhud::CurrentPlantingDli ();
-    const bool shownHere = dli.shown && dli.studyId == layer.studyId;
+    const bool shownHere = dli.shown && dli.studyId == studyId;
     bool on = shownHere;
     std::string error;
     bool lux = hud.mapDaylightKlx;
     if (ImGui::Checkbox ("Exterior illuminance (daylight klx)", &lux)) {
-        if (!shownHere || sunstudyhud::ShowPlantingClimateMap (layer.studyId, hud.dliMonth, lux, error))
+        if (!shownHere || sunstudyhud::ShowPlantingClimateMap (studyId, hud.dliMonth, lux, error))
             hud.mapDaylightKlx = lux;
         hud.dliError = error;
     }
-    if (ImGui::Checkbox (hud.mapDaylightKlx ? "Show klx on the layer##climatedli" : "Show DLI on the layer##climatedli",
+    if (ImGui::Checkbox (hud.mapDaylightKlx ? "Show klx on samples##climatedli" : "Show DLI on samples##climatedli",
                          &on)) {
-        if (on && !sunstudyhud::ShowPlantingClimateMap (layer.studyId, hud.dliMonth, hud.mapDaylightKlx, error))
+        if (on && !sunstudyhud::ShowPlantingClimateMap (studyId, hud.dliMonth, hud.mapDaylightKlx, error))
             hud.dliError = error;
         else if (!on)
             sunstudyhud::HidePlantingDli (true);
@@ -392,7 +392,7 @@ void DliMapControls (pl::PlantingHud& hud, const pl::Layer& layer, const sunstud
             if (m > 0 && std::isnan ((hud.mapDaylightKlx ? run.daylightKlx : run.dli)[size_t (m - 1)]))
                 continue; // no weather that month
             if (ImGui::Selectable (DliMonthName (m), hud.dliMonth == m)) {
-                if (!shownHere || sunstudyhud::ShowPlantingClimateMap (layer.studyId, m, hud.mapDaylightKlx, error))
+                if (!shownHere || sunstudyhud::ShowPlantingClimateMap (studyId, m, hud.mapDaylightKlx, error))
                     hud.dliMonth = m;
                 hud.dliError = error;
             }
@@ -414,32 +414,25 @@ void DliMapControls (pl::PlantingHud& hud, const pl::Layer& layer, const sunstud
 }
 
 // The shown layer's weather-weighted light: run it, follow it, show it.
-void WeatherLight (pl::PlantingHud& hud, const pl::ClimateState& climate)
+void WeatherLight (pl::PlantingHud& hud, const pl::ClimateState& climate, const std::string& studyId, int year)
 {
-    if (hud.shownLayer < 0 || size_t (hud.shownLayer) >= hud.layers.size ()) {
-        ImGui::TextDisabled ("Trace a layer first: the weather is weighed on a layer's samples.");
-        return;
-    }
-    const pl::Layer& layer = hud.layers[size_t (hud.shownLayer)];
     if (!climate.data) {
         ImGui::TextDisabled ("Pick a weather file.");
         return;
     }
     const sunstudyhud::PlantingClimate run = sunstudyhud::CurrentPlantingClimate ();
     const double luxThreshold = 1000.0 * double (hud.luxThresholdKlx);
-    const bool mine = run.studyId == layer.studyId && run.weatherSha256 == climate.data->identity.sha256 &&
-                      run.year == hud.year && run.luxThreshold == luxThreshold;
+    const bool mine = run.studyId == studyId && run.weatherSha256 == climate.data->identity.sha256 &&
+                      run.year == year && run.luxThreshold == luxThreshold;
     using State = sunstudyhud::PlantingClimate::State;
     // A map from another file, year or run no longer matches what is listed.
     if (const auto dli = sunstudyhud::CurrentPlantingDli ();
-        dli.shown && dli.studyId == layer.studyId && !(mine && run.state == State::Ready))
+        dli.shown && dli.studyId == studyId && !(mine && run.state == State::Ready))
         sunstudyhud::HidePlantingDli (true);
-    const bool busy = mine && (run.state == State::Capturing || run.state == State::Tracing);
+    const bool busy = run.state == State::Capturing || run.state == State::Tracing;
     ImGui::BeginDisabled (busy || (mine && run.state == State::Ready));
-    char label[96];
-    std::snprintf (label, sizeof label, "Weigh the %.2f m layer by the weather##climaterun", layer.height);
-    if (ImGui::Button (label))
-        sunstudyhud::RequestPlantingClimate (layer.studyId, climate.data, hud.year, luxThreshold);
+    if (ImGui::Button ("Run EPW analysis##climaterun"))
+        sunstudyhud::RequestPlantingClimate (studyId, climate.data, year, luxThreshold);
     ImGui::EndDisabled ();
     hudshell::ItemTip ("Every hour of the weather file on this layer: Archicad's sun for each hour, checked "
                        "against an independent calculation, then direct, sky and ground-reflected light per "
@@ -532,7 +525,7 @@ void WeatherLight (pl::PlantingHud& hud, const pl::ClimateState& climate)
     ImGui::TextDisabled ("Sky view %.2f (geometry). Estimate: ground taken as unshaded, everything that casts a "
                          "shadow treated as solid.",
                          run.skyView);
-    DliMapControls (hud, layer, run);
+    DliMapControls (hud, studyId, run);
 }
 
 } // namespace
@@ -560,20 +553,15 @@ bool DliReading (const HudState& state, char* first, size_t firstSize, char* sec
     return true;
 }
 
-void DrawClimateSection (HudState& state, const DiligentSceneStats& scene)
+void DrawSunWeather (HudState& state, const DiligentSceneStats& scene)
 {
     pl::PlantingHud& hud = state.planting;
-    if (!ImGui::CollapsingHeader ("Climate"))
+    if (!ImGui::CollapsingHeader ("Weather and climate (EPW)"))
         return;
     pl::ClimateState& climate = hud.climateState;
     if (!climate.scanned)
         Rescan (climate);
-    ImGui::RadioButton ("Geometry only##plantingclimate", &hud.climate, 0);
-    hudshell::ItemTip ("Direct-sun hours from the sun's path and the model alone: no weather, no clouds.");
-    ImGui::SameLine ();
-    ImGui::RadioButton ("Weather-weighted##plantingclimate", &hud.climate, 1);
-    hudshell::ItemTip ("The shown layer under the picked weather file: daily light integral and light energy "
-                       "per month, beside the sun hours. The light classes stay sun hours.");
+    ImGui::TextWrapped ("Choose a station file. To add one, open the folder, copy in an EPW or ZIP, then rescan.");
     const char* current = climate.selected >= 0 && size_t (climate.selected) < climate.files.size ()
                               ? climate.files[size_t (climate.selected)].c_str ()
                               : (climate.files.empty () ? "no .epw or .zip in the folder" : "pick a weather file");
@@ -595,18 +583,39 @@ void DrawClimateSection (HudState& state, const DiligentSceneStats& scene)
         Rescan (climate);
     if (!climate.error.empty ())
         ImGui::TextColored (ImVec4 (0.95f, 0.45f, 0.40f, 1.0f), "%s", climate.error.c_str ());
-    if (!climate.data) {
-        if (climate.designZone >= 0 || !climate.files.empty ())
-            HardinessRow (climate); // a design zone needs no weather file
+    if (!climate.data)
         return;
-    }
     StationLines (climate, scene);
-    if (hud.climate == 1)
-        WeatherLight (hud, climate);
+    if (scene.sunStudy.drawing && scene.sunStudy.analysisKind == 0 && !scene.sunStudy.studyId.empty ())
+        WeatherLight (hud, climate, scene.sunStudy.studyId, state.sunRunYear);
+    else
+        ImGui::TextWrapped ("Run a sun study below to calculate weather-weighted results on its samples.");
+    DrawWeatherCharts (climate);
     QualityLines (*climate.data);
     MonthlyCharts (*climate.data);
-    DrawWeatherCharts (climate);
-    SeasonRow (hud);
+}
+
+void DrawPlantingWeather (HudState& state)
+{
+    auto& hud = state.planting;
+    auto& climate = hud.climateState;
+    if (!ImGui::CollapsingHeader ("Planting climate"))
+        return;
+    if (climate.data) {
+        ImGui::Text ("Weather station: %s", climate.data->identity.city.c_str ());
+        ImGui::RadioButton ("Geometry only", &hud.climate, 0);
+        ImGui::SameLine ();
+        ImGui::RadioButton ("Weather-weighted", &hud.climate, 1);
+        if (hud.climate == 1) {
+            if (hud.shownLayer >= 0 && size_t (hud.shownLayer) < hud.layers.size ())
+                WeatherLight (hud, climate, hud.layers[size_t (hud.shownLayer)].studyId, hud.year);
+            else
+                ImGui::TextWrapped ("Trace a planting layer to calculate weather-weighted results for it.");
+        }
+        SeasonRow (hud);
+    }
+    else
+        ImGui::TextWrapped ("Select a weather file in Sun study > Weather and climate (EPW).");
     HardinessRow (climate);
 }
 

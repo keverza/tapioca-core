@@ -655,7 +655,7 @@ void DrawPlantingHudSection (HudState& state, const DiligentSceneStats& scene)
         PeriodSection (hud);
         LayersSection (hud);
         ClassesSection (state);
-        plantinghud::DrawClimateSection (state, scene);
+        plantinghud::DrawPlantingWeather (state);
         AdvancedSection (hud);
         ImGui::EndDisabled ();
         RunRow (state);

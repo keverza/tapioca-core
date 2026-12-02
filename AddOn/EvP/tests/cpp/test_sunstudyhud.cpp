@@ -1260,13 +1260,13 @@ TEST (SunStudyHud, WindRoseUsesFileIntervalAndResetsWhenTheWeatherChanges)
     climate.data = file;
     geomsrv::archviz::plantinghud::PrepareWeatherCharts (climate);
     EXPECT_DOUBLE_EQ (climate.calmHours, .25);
-    EXPECT_DOUBLE_EQ (climate.windHours[0], .25);
-    EXPECT_DOUBLE_EQ (climate.windHours[2], .25);
+    EXPECT_DOUBLE_EQ (climate.windBandHours[0][1], .25);
+    EXPECT_DOUBLE_EQ (climate.windBandHours[4][1], .25);
     EXPECT_DOUBLE_EQ (climate.windMissingHours, .25);
     climate.timelineDay = 3;
     climate.data = std::make_shared<const WeatherData> ();
     geomsrv::archviz::plantinghud::PrepareWeatherCharts (climate);
-    EXPECT_DOUBLE_EQ (climate.windHours[0], 0);
+    EXPECT_DOUBLE_EQ (climate.windBandHours[0][1], 0);
     EXPECT_EQ (climate.timelineDay, 0);
 }
 

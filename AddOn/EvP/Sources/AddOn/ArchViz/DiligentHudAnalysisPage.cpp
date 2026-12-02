@@ -1,5 +1,6 @@
 // Shared Analysis presentation, independent of the native Selection/Debug owners.
 #include "ArchViz/DiligentHudShell.hpp"
+#include "ArchViz/DiligentHudPlantingParts.hpp"
 #include "ArchViz/HudShellTabs.hpp"
 #include <imgui.h>
 
@@ -21,6 +22,7 @@ void SunStudyPage (HudState& state, const DiligentSceneStats& scene)
         state.viewpointPlacing = false;
         state.viewpointPlacingTarget = false;
         state.viewpointPickingContext = false;
+        plantinghud::DrawSunWeather (state, scene);
         DrawSunStudyHudSection (state, scene);
         ImGui::EndTabItem ();
     }

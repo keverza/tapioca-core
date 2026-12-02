@@ -124,7 +124,7 @@ struct CatalogueState {
 
 // The weather file the Climate section shows (#155 P1). Not a light input yet.
 struct ClimateState {
-    std::array<double, 8> windHours {};
+    std::array<std::array<double, 5>, 16> windBandHours {};
     double calmHours = 0.0, windMissingHours = 0.0;
     int timelineDay = 0;
     bool scanned = false;

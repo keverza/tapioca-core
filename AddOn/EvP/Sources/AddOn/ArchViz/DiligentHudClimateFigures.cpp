@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <numeric>
 
 namespace geomsrv::archviz::plantinghud {
 
@@ -26,7 +27,7 @@ void Figure (double v)
 void PrepareWeatherCharts (planting::ClimateState& climate)
 {
     using evp::sunstudy::WeatherField;
-    climate.windHours.fill (0);
+    climate.windBandHours = {};
     climate.calmHours = climate.windMissingHours = 0.0;
     climate.timelineDay = 0;
     const double dt = climate.data->IntervalHours ();
@@ -35,8 +36,11 @@ void PrepareWeatherCharts (planting::ClimateState& climate)
         const double direction = record.Get (WeatherField::WindDirection);
         if (std::isfinite (speed) && speed < 0.5)
             climate.calmHours += dt;
-        else if (std::isfinite (speed) && std::isfinite (direction))
-            climate.windHours[size_t ((direction + 22.5) / 45.0) % 8] += dt;
+        else if (std::isfinite (speed) && std::isfinite (direction)) {
+            constexpr double breaks[] = { 2, 4, 6, 10 };
+            const auto band = std::upper_bound (std::begin (breaks), std::end (breaks), speed) - std::begin (breaks);
+            climate.windBandHours[size_t ((direction + 11.25) / 22.5) % 16][band] += dt;
+        }
         else
             climate.windMissingHours += dt;
     }
@@ -116,21 +120,66 @@ void DrawWeatherCharts (planting::ClimateState& climate)
             ImGui::TextDisabled ("00:00 to 24:00; scale 0 to %.0f W/m2.", largest);
         }
     }
-    ImGui::TextUnformatted ("Station wind by direction of origin (hours in file period; north up)");
-    const float radius = 44;
+    ImGui::TextWrapped ("Station wind: direction of origin. Sector length shows hours; colour shows wind speed.");
+    constexpr const char* compass[] = { "N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
+                                        "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW" };
+    constexpr ImU32 colours[] = { IM_COL32 (75, 107, 169, 255), IM_COL32 (117, 177, 200, 255),
+                                  IM_COL32 (232, 208, 99, 255), IM_COL32 (236, 150, 62, 255),
+                                  IM_COL32 (201, 73, 43, 255) };
+    const float width = ImGui::GetContentRegionAvail ().x;
+    const float font = ImGui::GetFontSize ();
+    const float radius = std::clamp (width * .5f - 2.5f * font, 1.f, 10.f * font);
+    const float height = 2 * (radius + 2 * font);
     const auto p = ImGui::GetCursorScreenPos ();
-    const ImVec2 centre (p.x + radius + 4, p.y + radius + 4);
+    const ImVec2 centre (p.x + width / 2, p.y + height / 2);
     auto* draw = ImGui::GetWindowDrawList ();
-    const double maxHours = *std::max_element (climate.windHours.begin (), climate.windHours.end ());
-    draw->AddCircle (centre, radius, ImGui::GetColorU32 (ImGuiCol_Border));
-    for (size_t k = 0; k < 8; ++k) {
-        const double angle = double (k) * 0.7853981634;
-        const float length = maxHours > 0 ? radius * float (climate.windHours[k] / maxHours) : 0.0f;
-        draw->AddLine (
-            centre, ImVec2 (centre.x + length * float (std::sin (angle)), centre.y - length * float (std::cos (angle))),
-            ImGui::GetColorU32 (ImGuiCol_PlotHistogram), 4);
+    double maxHours = 0;
+    for (const auto& bands : climate.windBandHours)
+        maxHours = std::max (maxHours, std::accumulate (bands.begin (), bands.end (), 0.0));
+    const auto polar = [&] (float angle, float r) {
+        return ImVec2 (centre.x + r * std::sin (angle), centre.y - r * std::cos (angle));
+    };
+    const auto grid = ImGui::GetColorU32 (ImGuiCol_Text, .28f);
+    for (int k = 0; k < 16; ++k) {
+        constexpr float step = 0.39269908f;
+        const float angle = k * step;
+        float inner = 0;
+        for (size_t b = 0; b < 5 && maxHours > 0; ++b) {
+            const float outer = inner + radius * float (climate.windBandHours[k][b] / maxHours);
+            if (outer > inner) {
+                for (int j = 0; j < 4; ++j) {
+                    const float left = angle + step * (-.48f + j * .24f), right = left + step * .24f;
+                    if (inner == 0)
+                        draw->AddTriangleFilled (centre, polar (left, outer), polar (right, outer), colours[b]);
+                    else
+                        draw->AddQuadFilled (polar (left, inner), polar (left, outer), polar (right, outer),
+                                             polar (right, inner), colours[b]);
+                }
+            }
+            inner = outer;
+        }
+        draw->AddLine (centre, polar (angle - step / 2, radius), grid);
+        if (radius > 7 * font || k % 2 == 0) {
+            const auto pos = polar (angle, radius + font);
+            const auto size = ImGui::CalcTextSize (compass[k]);
+            draw->AddText (ImVec2 (pos.x - size.x / 2, pos.y - size.y / 2), ImGui::GetColorU32 (ImGuiCol_Text),
+                           compass[k]);
+        }
     }
-    ImGui::Dummy (ImVec2 (2 * radius + 8, 2 * radius + 8));
+    for (int i = 1; i <= 4; ++i)
+        draw->AddCircle (centre, radius * i / 4, grid, 64);
+    ImGui::Dummy (ImVec2 (width, height));
+    ImGui::TextUnformatted ("Wind speed (m/s)");
+    constexpr const char* labels[] = { "0.5-2", "2-4", "4-6", "6-10", "10+" };
+    for (int i = 0; i < 5; ++i) {
+        if (i && ImGui::GetItemRectMax ().x + 6 * font < p.x + width)
+            ImGui::SameLine ();
+        const auto start = ImGui::GetCursorScreenPos ();
+        draw->AddRectFilled (start, ImVec2 (start.x + font, start.y + font), colours[i]);
+        ImGui::Dummy (ImVec2 (font, font));
+        ImGui::SameLine ();
+        ImGui::TextUnformatted (labels[i]);
+    }
     ImGui::TextWrapped ("Outer circle %.1f h; calm (<0.5 m/s) %.1f h; missing %.1f h.", maxHours, climate.calmHours,
                         climate.windMissingHours);
     ImGui::TreePop ();

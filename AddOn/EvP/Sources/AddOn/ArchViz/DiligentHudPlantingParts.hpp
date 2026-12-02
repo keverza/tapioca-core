@@ -64,7 +64,8 @@ void RefreshLayerAreas (HudState& state);
 // Open a folder in Explorer on a short-lived thread of its own.
 void OpenFolderInExplorer (const std::filesystem::path& folder);
 // The Light sub-tab's Climate section (DiligentHudPlantingClimate.cpp).
-void DrawClimateSection (HudState& state, const DiligentSceneStats& scene);
+void DrawSunWeather (HudState& state, const DiligentSceneStats& scene);
+void DrawPlantingWeather (HudState& state);
 void DrawClimateFigures (const evp::sunstudy::PlantingClimate& run);
 void PrepareWeatherCharts (planting::ClimateState& climate);
 void DrawWeatherCharts (planting::ClimateState& climate);
