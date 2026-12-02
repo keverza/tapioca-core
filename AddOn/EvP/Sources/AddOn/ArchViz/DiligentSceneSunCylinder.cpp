@@ -122,6 +122,7 @@ void DiligentScene::DrawSunCylinder (Diligent::IDeviceContext* context, const fl
     params.squareCaps = false;
     params.lineWidthPixels = selected ? 5.f : 4.f;
     params.lineHighlight = selected ? .42f : 0.f;
+    params.lineGlowPixels = selected ? 4.f : 0.f;
     // Glass does not write the viewer's ordinary depth. Draw the transmitted
     // line faintly, then the exposed line over a private copy primed with
     // translucent surfaces. Later overlays still see their original depth.

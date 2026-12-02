@@ -42,9 +42,7 @@ struct GhPreviewConstants {
     float light[4];
     // x = near clip, y = far clip, z = decal cap in metres, w = perspective.
     float decal[4];
-    // x = 1 square caps (each segment pushed half a width past both ends), 0
-    // butt ends. Declared only by the line VS: a cbuffer view smaller than the
-    // bound buffer is legal, so the other shaders keep their declarations.
+    // x = square caps, y = highlight, z = opacity, w = inverse halo width (0 disables).
     float line[4];
 };
 
@@ -253,6 +251,7 @@ cbuffer GhPreviewConstants
     float4   g_params;
     float4   g_light;
     float4   g_decal;
+    float4   g_line;
 };
 
 struct PSInput
@@ -274,6 +273,10 @@ void main (in PSInput psIn, out PSOutput psOut)
     // widened half-width gives this pixel's distance from the centreline.
     float distPixels = abs (psIn.side) * g_params.y;
     float coverage = saturate (g_params.x + 0.5 - distPixels);
+    if (g_line.w > 0) {
+        float halo = saturate (1.0 - max (distPixels - g_params.x, 0.0) * g_line.w);
+        coverage += (1.0 - coverage) * 0.24 * halo * halo;
+    }
 
     psOut.color = float4 (psIn.color.rgb, psIn.color.a * coverage);
 }
@@ -775,7 +778,8 @@ void GhPreviewLayer::Draw (Diligent::IDeviceContext* context, const float viewPr
     constants.params[0] = halfWidth;
     // The quad is built one pixel wider each way; the pixel shader ramps coverage
     // over that pixel. See kLinePS.
-    constants.params[1] = halfWidth + 1.0f;
+    const float glow = (std::max) (0.0f, params.lineGlowPixels);
+    constants.params[1] = halfWidth + (std::max) (1.0f, glow);
     constants.params[2] = (std::max) (params.hiddenDashPixels, 1.0f);
     constants.params[3] = (std::min) ((std::max) (params.hiddenAlpha, 0.0f), 1.0f);
 
@@ -792,6 +796,7 @@ void GhPreviewLayer::Draw (Diligent::IDeviceContext* context, const float viewPr
     constants.line[0] = params.squareCaps ? 1.0f : 0.0f;
     constants.line[1] = params.lineHighlight;
     constants.line[2] = params.lineOpacity;
+    constants.line[3] = glow > 0.0f ? 1.0f / glow : 0.0f;
 
     Diligent::PVoid mapped = nullptr;
     context->MapBuffer (impl_->constants, Diligent::MAP_WRITE, Diligent::MAP_FLAG_DISCARD, mapped);
