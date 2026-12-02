@@ -127,6 +127,9 @@ struct ClimateState {
     std::array<std::array<double, 5>, 16> windBandHours {};
     double calmHours = 0.0, windMissingHours = 0.0;
     int timelineDay = 0;
+    bool viewportRose = false, skyDome = false;
+    std::array<double, 2> roseOffset {};
+    double roseNorth = 0;
     bool scanned = false;
     std::string folder;
     std::vector<std::string> files; // file names in the folder

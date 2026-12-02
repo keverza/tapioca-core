@@ -16,6 +16,7 @@ struct PlantingClimate {
     std::string error;          // Failed
     // Ready.
     std::string station;
+    std::string reportFolder, reportError;
     double sunMeanDegrees = 0.0, sunMaxDegrees = 0.0; // the host check
     size_t samples = 0;
     std::array<double, 12> dli {};       // mol/m2/day, area-weighted mean; NaN without weather

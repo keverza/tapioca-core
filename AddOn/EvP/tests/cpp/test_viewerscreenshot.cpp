@@ -1,6 +1,7 @@
 #include "ArchViz/DiligentHud.hpp"
 #include "ArchViz/DiligentHudCaptureFrame.hpp"
 #include "ArchViz/LayoutPageCamera.hpp"
+#include "ArchViz/WeatherReport.hpp"
 #include "ArchViz/HudShell.hpp"
 #include "ArchViz/DiligentScene.hpp"
 #include "SunStudyHudTestServices.hpp"
@@ -22,6 +23,31 @@ namespace {
 using namespace geomsrv::archviz;
 using namespace geomsrv::archviz::viewerhud;
 using hudshell::DockEdge;
+
+TEST (ViewerScreenshot, CompletedWeatherReportPublishesCsvAndPngTogether)
+{
+    evp::sunstudy::PlantingClimate run;
+    run.station = "City, \"Airport\"";
+    run.weatherSha256 = "0123456789";
+    run.studyId = "sun-1";
+    run.year = 2026;
+    run.coverage[0] = 1;
+    run.energyKwh[0] = 42.375;
+    const auto folder = WriteWeatherReport (run, std::filesystem::temp_directory_path ());
+    std::ifstream csv (folder / "Monthly climate.csv", std::ios::binary);
+    const std::string rows ((std::istreambuf_iterator<char> (csv)), {});
+    EXPECT_NE (rows.find ("\"City, \"\"Airport\"\"\""), std::string::npos);
+    EXPECT_NE (rows.find (",Jan,42.375,"), std::string::npos);
+    EXPECT_NE (rows.find (",Feb,,"), std::string::npos);
+    EXPECT_EQ (std::count (rows.begin (), rows.end (), '\n'), 13);
+    std::ifstream image (folder / "Monthly irradiation.png", std::ios::binary);
+    char magic[8] {};
+    image.read (magic, 8);
+    EXPECT_EQ (std::string (magic, 8), std::string ("\x89PNG\r\n\x1a\n", 8));
+    csv.close ();
+    image.close ();
+    std::filesystem::remove_all (folder);
+}
 
 TEST (ViewerScreenshot, ExportRestoresEachWorkflowCameraIncludingUnvisitedPages)
 {

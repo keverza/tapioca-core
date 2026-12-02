@@ -1,9 +1,15 @@
 #include "ArchViz/LayoutReportPage.hpp"
+#include "ArchViz/WeatherReport.hpp"
 #include <windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
 #include <algorithm>
 #include <cstdio>
+#include <chrono>
+#include <cmath>
+#include <fstream>
+#include <iomanip>
+#include <sstream>
 #pragma comment(lib, "gdiplus.lib")
 
 namespace geomsrv::archviz {
@@ -150,6 +156,98 @@ void StoreReportTile (ReportPanel& p, std::vector<uint8_t>& source)
     p.width = w;
     p.height = h;
 }
+std::filesystem::path WriteWeatherReport (const evp::sunstudy::PlantingClimate& run, const std::filesystem::path& root)
+{
+    namespace fs = std::filesystem;
+    if (root.empty ())
+        throw std::runtime_error ("Export folder is unavailable");
+    fs::create_directories (root);
+    const auto name = "EPW-" + std::to_string (run.year) + "-" + run.weatherSha256.substr (0, 8) + "-" +
+                      std::to_string (std::chrono::system_clock::now ().time_since_epoch ().count ());
+    const auto temp = root / (name + ".partial");
+    if (!fs::create_directory (temp))
+        throw std::runtime_error ("Could not reserve the weather report directory");
+    try {
+        std::ofstream csv;
+        csv.exceptions (std::ios::failbit | std::ios::badbit);
+        csv.open (temp / "Monthly climate.csv", std::ios::binary);
+        csv.imbue (std::locale::classic ());
+        csv << "\xEF\xBB\xBF"
+               "Study,Station,Weather SHA256,Year,Month,Irradiation (kWh/m2),Daylight (klx),DLI (mol/m2/day),Radiation "
+               "coverage (%),MRT (C),UTCI (C),UTCI valid hours\r\n";
+        const auto quote = [] (const std::string& value) {
+            std::string text = "\"";
+            for (char c : value) {
+                if (c == '"')
+                    text += '"';
+                text += c;
+            }
+            return text + '"';
+        };
+        const char* months[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+        double peak = 0;
+        for (size_t m = 0; m < 12; ++m) {
+            const double energy = run.coverage[m] > 0 ? run.energyKwh[m] : std::nan ("");
+            peak = (std::max) (peak, energy);
+            csv << quote (run.studyId) << ',' << quote (run.station) << ',' << run.weatherSha256 << ',' << run.year
+                << ',' << months[m];
+            for (double value : { energy, run.daylightKlx[m], run.coverage[m] > 0 ? run.dli[m] : std::nan (""),
+                                  100 * run.coverage[m], run.mrtC[m], run.utciC[m], run.comfortCoverage[m] }) {
+                csv << ',';
+                if (std::isfinite (value))
+                    csv << std::fixed << std::setprecision (3) << value;
+            }
+            csv << "\r\n";
+        }
+        csv.close ();
+        GdiplusStartupInput init;
+        ULONG_PTR token = 0;
+        if (GdiplusStartup (&token, &init, nullptr) != Ok)
+            throw std::runtime_error ("Could not start weather report renderer");
+        struct Shutdown {
+            ULONG_PTR token;
+            ~Shutdown ()
+            {
+                GdiplusShutdown (token);
+            }
+        } shutdown { token };
+        Bitmap image (1100, 630, PixelFormat32bppARGB);
+        {
+            Graphics g (&image);
+            g.Clear (Color (255, 249, 250, 247));
+            g.SetTextRenderingHint (TextRenderingHintAntiAliasGridFit);
+            Drawing d { g };
+            d.Text ("EPW  /  Monthly irradiation", 54, 28, 990, 58, 38, true);
+            d.Text (run.station + "  |  " + std::to_string (run.year) + "  |  " + run.studyId, 54, 90, 990, 38, 22);
+            d.Text ("Area-weighted solar energy on measured geometry (kWh/m2)", 54, 146, 990, 32, 18);
+            SolidBrush bar (Color (255, 203, 141, 54));
+            for (int m = 0; m < 12; ++m) {
+                const float x = 54.f + m * 82.f;
+                const bool valid = run.coverage[m] > 0 && std::isfinite (run.energyKwh[m]);
+                const float height = valid && peak > 0 ? float (265 * run.energyKwh[m] / peak) : 0;
+                g.FillRectangle (&bar, x + 10, 490.f - height, 54.f, height);
+                char value[32] = "--";
+                if (valid)
+                    std::snprintf (value, sizeof value, "%.1f", run.energyKwh[m]);
+                d.Text (value, x, 455 - height, 74, 32, 17, false, true);
+                d.Text (months[m], x, 500, 74, 32, 18, true, true);
+            }
+            d.Text ("Direct + diffuse + ground-reflected energy.  -- = unavailable.  See CSV for coverage and comfort.",
+                    54, 559, 990, 36, 17);
+        }
+        const CLSID png = { 0x557cf406, 0x1a04, 0x11d3, { 0x9a, 0x73, 0, 0, 0xf8, 0x1e, 0xf3, 0x2e } };
+        if (image.Save ((temp / "Monthly irradiation.png").c_str (), &png, nullptr) != Ok)
+            throw std::runtime_error ("Could not save monthly irradiation PNG");
+        fs::rename (temp, root / name);
+    }
+    catch (...) {
+        std::error_code ignored;
+        fs::remove_all (temp, ignored);
+        throw;
+    }
+    return root / name;
+}
+
 bool ComposeReportPage (const LayoutReportPage& p, std::vector<uint8_t>& rgba,
                         std::vector<PaperViewportRect>* viewports)
 {
@@ -196,6 +294,8 @@ bool ComposeReportPage (const LayoutReportPage& p, std::vector<uint8_t>& rgba,
                         ? "Distribution of measured shadows before and after solar noon"
                         : "Hours of direct sunlight on measured receivers",
                     m, 96, 1300, 36, 22);
+            if (p.type == ReportTemplate::Access && !p.subtitle.empty ())
+                d.Text (p.subtitle, m, 132, 1492, 34, 20, true);
             const float header = matrix ? 178 : 220, footer = H - (p.legendHeight ? p.legendHeight / scale + 12 : 85);
             const float rowH = (footer - header - 25) / rows;
             for (unsigned i = 0; i < p.panels.size (); ++i) {

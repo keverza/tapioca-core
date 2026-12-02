@@ -98,6 +98,8 @@ inline void UpdateReportPaper (Diligent::IRenderDevice* device, CaptureFrame& f,
         f.liveColumn = 0;
         p = {};
         p.type = ReportTemplate (f.reportType);
+        if (p.type == ReportTemplate::Access)
+            p.subtitle = f.epwSummary;
         p.format = f.pageFormat;
         p.pending = true;
         p.clocks = f.clocks;

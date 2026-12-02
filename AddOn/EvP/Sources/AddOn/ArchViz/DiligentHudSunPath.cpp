@@ -37,6 +37,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <numeric>
 #include <string>
 #include <vector>
 
@@ -212,6 +213,107 @@ void RefreshSunStudySunPathData (HudState& state, const std::string& shownStudyI
     }
 }
 
+static void AppendSkyGrid (const SunPathFrame& frame, SunPathSceneGeometry& scene)
+{
+    constexpr int sectors[] = { 30, 30, 24, 24, 18, 12, 6 };
+    const auto direction = [] (double az, double alt) {
+        return std::array<float, 3> { float (std::cos (alt) * std::sin (az)), float (std::cos (alt) * std::cos (az)),
+                                      float (std::sin (alt)) };
+    };
+    auto& lines = scene.fine.depthTested;
+    const auto colour = SunPathDisplayRgba (86, 148, 181, 175);
+    for (int ring = 0; ring <= 7; ++ring) {
+        const double altitude = ring * kPi / 15;
+        for (int i = 0; i < 120; ++i)
+            AppendSunPathArcPiece (frame, direction (i * kPi / 60, altitude).data (),
+                                   direction ((i + 1) * kPi / 60, altitude).data (), colour, lines);
+        if (ring < 7)
+            for (int i = 0; i < sectors[ring]; ++i) {
+                const double az = (i + .5) * 2 * kPi / sectors[ring];
+                AppendSunPathArcPiece (frame, direction (az, altitude).data (),
+                                       direction (az, altitude + kPi / 15).data (), colour, lines);
+            }
+    }
+}
+
+static SunPathFrame RoseFrame (const SunPathFrame& dome, const planting::ClimateState& climate)
+{
+    auto rose = dome;
+    rose.radius *= .24;
+    rose.centre[0] += dome.radius * (.85 + climate.roseOffset[0]);
+    rose.centre[1] += dome.radius * climate.roseOffset[1];
+    rose.centre[2] = rose.groundZ += .02;
+    return rose;
+}
+
+static void AppendStationRose (const SunPathFrame& dome, const planting::ClimateState& climate,
+                               SunPathSceneGeometry& scene)
+{
+    const auto frame = RoseFrame (dome, climate);
+    AppendSunPathCompass (frame, climate.roseNorth, scene);
+    auto& mesh = scene.fine.depthTested;
+    double peak = 0;
+    for (const auto& band : climate.windBandHours)
+        peak = std::max (peak, std::accumulate (band.begin (), band.end (), 0.0));
+    if (!(peak > 0))
+        return;
+    constexpr int rgb[][3] = {
+        { 75, 107, 169 }, { 117, 177, 200 }, { 232, 208, 99 }, { 236, 150, 62 }, { 201, 73, 43 }
+    };
+    for (int k = 0; k < 16; ++k) {
+        double inner = 0;
+        for (int b = 0; b < 5; ++b) {
+            double outer = inner + frame.radius * climate.windBandHours[k][b] / peak;
+            if (outer == inner)
+                continue;
+            const auto colour = SunPathDisplayRgba (rgb[b][0], rgb[b][1], rgb[b][2], 255);
+            for (int j = 0; j <= 4; ++j) {
+                const double a = climate.roseNorth - (k - .48 + j * .24) * kPi / 8;
+                const uint32_t n = uint32_t (mesh.meshVertices.size ());
+                for (double r : { inner, outer })
+                    mesh.meshVertices.push_back ({ float (frame.centre[0] + r * std::cos (a)),
+                                                   float (frame.centre[1] + r * std::sin (a)), float (frame.groundZ), 0,
+                                                   0, 0, colour });
+                if (j)
+                    mesh.meshIndices.insert (mesh.meshIndices.end (), { n - 2, n, n - 1, n - 1, n, n + 1 });
+            }
+            inner = outer;
+        }
+    }
+}
+
+static void DragStationRose (const SunPathFrame& dome, planting::ClimateState& climate, const float m[16], uint32_t w,
+                             uint32_t h)
+{
+    const auto rose = RoseFrame (dome, climate);
+    ImVec2 screen;
+    if (!m || !w || !h || !Project (rose.centre, m, w, h, screen))
+        return;
+    ImGui::SetNextWindowPos (screen, ImGuiCond_Always, ImVec2 (.5f, .5f));
+    ImGui::SetNextWindowBgAlpha (.78f);
+    if (ImGui::Begin ("##wind-rose-anchor", nullptr,
+                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize |
+                          ImGuiWindowFlags_NoSavedSettings)) {
+        ImGui::Button ("Wind rose");
+        if (ImGui::IsItemActive () && ImGui::IsMouseDragging (0)) {
+            const auto mouse = ImGui::GetMousePos ();
+            const double x = 2 * mouse.x / w - 1, y = 1 - 2 * mouse.y / h;
+            // Intersect the cursor ray with the fixed world-Z plane in row-vector clip space.
+            const double a = m[0] - x * m[3], b = m[4] - x * m[7], c = m[1] - y * m[3], d = m[5] - y * m[7];
+            const double u = x * m[15] - m[12] + rose.groundZ * (x * m[11] - m[8]),
+                         v = y * m[15] - m[13] + rose.groundZ * (y * m[11] - m[9]);
+            const double det = a * d - b * c;
+            if (std::abs (det) > 1e-10) {
+                const double point[3] = { (u * d - b * v) / det, (a * v - c * u) / det, rose.groundZ };
+                if (Project (point, m, w, h, screen))
+                    climate.roseOffset = { (point[0] - dome.centre[0]) / dome.radius - .85,
+                                           (point[1] - dome.centre[1]) / dome.radius };
+            }
+        }
+    }
+    ImGui::End ();
+}
+
 void DrawSunStudySunPath (HudState& state, const float viewProj[16], uint32_t width, uint32_t height)
 {
     state.sunPathMarkerValid = false;
@@ -220,6 +322,40 @@ void DrawSunStudySunPath (HudState& state, const float viewProj[16], uint32_t wi
     state.sunPathHoverText.clear ();
     state.sunPathSceneKey = 0; // hidden unless this frame publishes geometry below
     state.sunPathLabels.clear ();
+    const bool sky = state.planting.climateState.skyDome && state.planting.climateState.data;
+    auto& climate = state.planting.climateState;
+    const bool rose = climate.viewportRose && climate.data;
+    uint64_t weatherKey = 173;
+    if (rose) {
+        SunPathFrame dome;
+        if (Dome (state, dome.centre, dome.radius, dome.groundZ) && !state.readOnly)
+            DragStationRose (dome, climate, viewProj, width, height);
+        MixValue (weatherKey, climate.roseOffset);
+        MixValue (weatherKey, climate.roseNorth);
+        Mix (weatherKey, climate.data->identity.sha256.data (), climate.data->identity.sha256.size ());
+    }
+    MixValue (weatherKey, sky);
+    MixValue (weatherKey, rose);
+    if ((sky || rose) && !state.sunPathShown) {
+        SunPathFrame dome;
+        if (!Dome (state, dome.centre, dome.radius, dome.groundZ))
+            return;
+        uint64_t key = weatherKey;
+        Mix (key, dome.centre, sizeof dome.centre);
+        MixValue (key, dome.radius);
+        key |= 1;
+        if (!state.sunPathScene || state.sunPathSceneBuilt != key) {
+            auto scene = std::make_shared<SunPathSceneGeometry> ();
+            if (sky)
+                AppendSkyGrid (dome, *scene);
+            if (rose)
+                AppendStationRose (dome, climate, *scene);
+            state.sunPathScene = std::move (scene);
+            state.sunPathSceneBuilt = key;
+        }
+        state.sunPathSceneKey = key;
+        return;
+    }
     if (!state.sunPathShown) {
         // Release the potentially year-sized storage once on the hidden
         // transition; subsequent hidden frames do no cache work.
@@ -359,6 +495,7 @@ void DrawSunStudySunPath (HudState& state, const float viewProj[16], uint32_t wi
     Mix (key, centre, sizeof (centre));
     MixValue (key, radius);
     MixValue (key, groundZ);
+    MixValue (key, weatherKey);
     MixValue (key, state.sunPathBand.Builds ());
     MixValue (key, form);
     for (const int value : { view.month, view.day, int (view.highlightAll), int (sun.valid) })
@@ -374,6 +511,10 @@ void DrawSunStudySunPath (HudState& state, const float viewProj[16], uint32_t wi
         dome.radius = radius;
         dome.groundZ = groundZ;
         auto scene = std::make_shared<SunPathSceneGeometry> ();
+        if (sky)
+            AppendSkyGrid (dome, *scene);
+        if (rose)
+            AppendStationRose (dome, climate, *scene);
         AppendSunPathCompass (dome, path->northRadians, *scene);
         // The analemmas are the faint grid under everything; the date arcs over them.
         for (const auto& arc : path->arcs)

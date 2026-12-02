@@ -10,6 +10,7 @@
 // range to DiligentScene::SetSunStudyFilter.
 
 #include "ArchViz/DiligentHud.hpp"
+#include "ArchViz/DiligentHudPlantingParts.hpp"
 #include "ArchViz/SunStudyColourControls.hpp"
 #include "SunStudy/SunStudyKernels.hpp"
 #include "ArchViz/DiligentHudSunControls.hpp"
@@ -651,6 +652,11 @@ void DrawSunStudyInspectorTooltip (const HudState& state, const InputSnapshot& i
         // The hours view keeps its exact-hour hover (#102).
         // A period says what the number is: a mean a day, a share.
         char first[96] = {}, second[96] = {};
+        int cls = -1;
+        if (plantinghud::DliReading (state, first, sizeof first, second, sizeof second, cls)) {
+            hudshell::TipAt (ImGui::GetIO ().MousePos, hudshell::TipSide::Right, first);
+            return;
+        }
         std::string tip = state.sunShowsPeriod && ReadingLines (state, first, second, sizeof (first))
                               ? std::string (first)
                               : SunStudyClock (state.sunReadingHours, true);
@@ -686,6 +692,9 @@ void DrawSunStudyHudSection (HudState& state, const DiligentSceneStats& scene)
         ImGui::SetNextItemOpen (true, ImGuiCond_Always);
     if (ImGui::CollapsingHeader ("Run sun study", study.drawing ? 0 : ImGuiTreeNodeFlags_DefaultOpen))
         DrawSunStudyRunControls (state, study);
+    plantinghud::DrawSunWeather (state, scene);
+    if (study.drawing && plantinghud::DrawActiveWeatherMap (state, study.studyId))
+        return;
     // âš ï¸ ONLY WHILE A STUDY IS ON SCREEN. A range slider with nothing to filter
     // reads as a control that does nothing -- but the machine's LIMITS are worth
     // reading before the first study, so they alone stay reachable.

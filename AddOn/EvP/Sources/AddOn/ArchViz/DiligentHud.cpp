@@ -428,6 +428,7 @@ void DiligentHud::Draw (Diligent::IDeviceContext* context, uint32_t width, uint3
                                          state.graphInteractionFastPath);
     if (state.showWidgetGallery)
         ui::GalleryWindow (impl_->gallery, state.showWidgetGallery);
+    state.planting.climateState.roseNorth = scene.northDegrees * 0.017453292519943295;
     state.graphInteractionActive = ImGui::IsAnyItemActive ();
     DrawSunStudyInspectorTooltip (state, input, width, height);
     DrawSunStudyBoundsOverlay (state, viewProj, width, height);

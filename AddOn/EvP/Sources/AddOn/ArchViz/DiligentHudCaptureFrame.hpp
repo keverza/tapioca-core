@@ -126,6 +126,7 @@ struct CaptureFrame {
     int month = 1, day = 1;
     uint64_t requestedRun = 0;
     std::string pinnedStudy;
+    std::string epwSummary;
     uint64_t pinnedVersion = 0;
     ScreenshotRect rect;
     ScreenshotSize view;

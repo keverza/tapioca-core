@@ -437,6 +437,8 @@ DiligentViewportTarget& ViewerScreenshot::TargetFor (DiligentViewportTarget& sur
         report_ = {};
         report_.format = frame.pageFormat;
         report_.type = ReportTemplate (frame.reportType);
+        if (report_.type == ReportTemplate::Access)
+            report_.subtitle = frame.epwSummary;
         report_.clocks = frame.clocks;
         report_.tileAspect = frame.tileAspect;
         if (report_.type == ReportTemplate::Planting) {

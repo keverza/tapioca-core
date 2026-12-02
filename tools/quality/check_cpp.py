@@ -591,6 +591,10 @@ BOUNDARY_INCLUDE_EXCEPTIONS = {
     # run on a kept layer and reads its plain-value monthly figures; the host's
     # sun is read on the main thread by the runner, not by the HUD.
     ("ArchViz/DiligentHudPlantingClimate.cpp", "NativeCommands/SunStudyHudRunner.hpp"),
+    # #155: the completed climate job publishes plain figures through the same
+    # report renderer and local data folder as the viewer, without a HUD or device.
+    ("NativeCommands/SunStudyHudPlantingClimate.cpp", "ArchViz/WeatherReport.hpp"),
+    ("NativeCommands/SunStudyHudPlantingClimate.cpp", "ArchViz/PlantingFiles.hpp"),
     # Its Create Columns button (#278) hands the placed plants to the column
     # writer as plain values (x, y, base, height) and reads its plain-value
     # status; the write runs on the main thread through the command dispatcher.

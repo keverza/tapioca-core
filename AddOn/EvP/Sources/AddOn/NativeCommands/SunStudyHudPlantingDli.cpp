@@ -181,8 +181,13 @@ bool ShowPlantingClimateMap (const std::string& studyId, int month, bool dayligh
         return false;
     uint64_t revision = 0;
     double keptMax = 0.0;
-    if (!plantinglayers::Find (studyId, revision, keptMax) || climate.studyRevision != revision) {
-        error = "the layer is no longer kept";
+    if (!plantinglayers::Find (studyId, revision, keptMax)) {
+        const auto record = ss::SunStudyStore::Get ().CompletedRecord (studyId);
+        if (record)
+            revision = record->storeRevision;
+    }
+    if (!revision || climate.studyRevision != revision) {
+        error = "the study used for this weather run is no longer available";
         return false;
     }
     std::vector<double> shown (map.values.size ());

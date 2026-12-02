@@ -17,6 +17,8 @@
 #include "SunStudy/SunStudyClimateRun.hpp"
 #include "SunStudy/SunStudyStore.hpp"
 #include "SunStudy/SunStudyThreadPolicy.hpp"
+#include "ArchViz/WeatherReport.hpp"
+#include "ArchViz/PlantingFiles.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -262,11 +264,26 @@ void Run (const Want& want)
     }
     auto sampleDli = std::make_shared<const std::vector<ss::rust::Monthly>> (std::move (result.dli));
     const double seconds = std::chrono::duration<double> (std::chrono::steady_clock::now () - started).count ();
+    figures.station = weather.identity.city + ", " + weather.identity.country;
+    figures.studyId = want.studyId;
+    figures.year = want.year;
+    figures.weatherSha256 = weather.identity.sha256;
+    if (gCancel.load ())
+        return;
+    try {
+        figures.reportFolder = archviz::planting::PathText (
+            archviz::WriteWeatherReport (figures, archviz::planting::TapiocaDataFolder (L"Export")));
+    }
+    catch (const std::exception& e) {
+        figures.reportError = e.what ();
+    }
     Publish (want, [&] (PlantingClimate& c) {
         if (gCancel.load ())
             return;
         c.state = PlantingClimate::State::Ready;
-        c.station = weather.identity.city + ", " + weather.identity.country;
+        c.station = figures.station;
+        c.reportFolder = figures.reportFolder;
+        c.reportError = figures.reportError;
         c.samples = result.traced;
         c.dli = figures.dli;
         c.energyKwh = figures.energyKwh;

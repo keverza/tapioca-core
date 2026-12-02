@@ -65,6 +65,7 @@ void RefreshLayerAreas (HudState& state);
 void OpenFolderInExplorer (const std::filesystem::path& folder);
 // The Light sub-tab's Climate section (DiligentHudPlantingClimate.cpp).
 void DrawSunWeather (HudState& state, const DiligentSceneStats& scene);
+bool DrawActiveWeatherMap (HudState& state, const std::string& studyId);
 void DrawPlantingWeather (HudState& state);
 void DrawClimateFigures (const evp::sunstudy::PlantingClimate& run);
 void PrepareWeatherCharts (planting::ClimateState& climate);
