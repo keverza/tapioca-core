@@ -631,9 +631,11 @@ void AttachWeatherPage (HudState& state, const std::string& studyId)
         run.year != state.sunRunYear || run.weatherSha256 != climate.data->identity.sha256)
         return;
     sunstudyhud::HidePlantingDli (true);
-    state.captureFrame.weather = std::make_shared<WeatherPageFigures> (
-        WeatherPageFigures { run.station, run.year, climate.windBandHours, run.energyKwh, run.coverage, run.skyExposure,
-                             climate.calmHours, climate.windMissingHours });
+    state.captureFrame.weather = std::make_shared<WeatherPageFigures> (WeatherPageFigures {
+        run.station, run.year, climate.windBandHours, run.energyKwh, run.coverage, run.skyExposure, climate.calmHours,
+        climate.windMissingHours, climate.data, std::make_shared<const sunstudyhud::PlantingClimate> (run),
+        climate.selected >= 0 && size_t (climate.selected) < climate.files.size () ? climate.files[climate.selected]
+                                                                                   : "" });
     state.captureFrame.SelectWorkflow (int (ReportTemplate::Weather));
 }
 

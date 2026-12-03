@@ -5,6 +5,10 @@
 #include <memory>
 #include <string>
 #include <vector>
+namespace evp::sunstudy {
+struct WeatherData;
+struct PlantingClimate;
+} // namespace evp::sunstudy
 
 namespace geomsrv::archviz {
 // Planting (#278) is its own page: the Planting tab's kept layers, never the
@@ -21,6 +25,9 @@ struct WeatherPageFigures {
     std::array<double, 12> energy, coverage;
     std::shared_ptr<const std::vector<double>> sky;
     double calmHours = 0, missingWindHours = 0;
+    std::shared_ptr<const evp::sunstudy::WeatherData> file;
+    std::shared_ptr<const evp::sunstudy::PlantingClimate> result;
+    std::string filename;
 };
 constexpr int kSunReportPages = 3;
 constexpr int kReportPages = 5;

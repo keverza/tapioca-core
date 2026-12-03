@@ -486,7 +486,10 @@ bool DrawCaptureFrame (HudState& state, const CaptureDock& dock, ScreenshotSize 
                               { &state.sunAmPmEveningRgba, kAmPmEveningRgba, "Evening",
                                 "Intensity follows evening shadow duration" } });
             ImGui::SetNextItemWidth (190 * dpiScale);
-            frame.paperDirty |= ImGui::Combo ("Page format", &frame.pageFormat, papers, 4);
+            if (frame.reportType == int (ReportTemplate::Weather))
+                ImGui::TextUnformatted ("A4 landscape");
+            else
+                frame.paperDirty |= ImGui::Combo ("Page format", &frame.pageFormat, papers, 4);
             if (frame.reportType == int (ReportTemplate::Planting))
                 ImGui::TextDisabled ("%zu layer view(s), shown in turn; nothing is traced",
                                      frame.plantingPayloads.size ());
@@ -566,7 +569,8 @@ bool DrawCaptureFrame (HudState& state, const CaptureDock& dock, ScreenshotSize 
         ImGui::SameLine ();
         ImGui::BeginDisabled (ShotPending (state) || !crop.Width () || !crop.Height ());
         // The planting page is one page: Capture saves it alone (#278).
-        const bool exportAll = frame.builder && frame.reportType != int (ReportTemplate::Planting);
+        const bool exportAll = frame.builder && frame.reportType != int (ReportTemplate::Planting) &&
+                               frame.reportType != int (ReportTemplate::Weather);
         if (ImGui::Button (exportAll ? (frame.weather ? "Capture all 4" : "Capture all 3") : "Capture")) {
             if (exportAll)
                 frame.BeginPageExport ();

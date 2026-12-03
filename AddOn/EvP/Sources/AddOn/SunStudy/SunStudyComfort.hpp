@@ -24,7 +24,7 @@ ComfortView StandingView (const std::vector<rust::SkyPatch>& patches, const uint
 class ComfortInterval {
   public:
     ComfortInterval (const ComfortWeather& weather, const rust::ClimateInterval& light);
-    void Add (ComfortView view, bool sunlit, ComfortSample& sample) const;
+    double Add (ComfortView view, bool sunlit, ComfortSample& sample) const;
     double Utci (double radiantC, bool& limited) const;
 
   private:

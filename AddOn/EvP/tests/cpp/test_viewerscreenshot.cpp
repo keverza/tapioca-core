@@ -2,6 +2,7 @@
 #include "ArchViz/DiligentHudCaptureFrame.hpp"
 #include "ArchViz/LayoutPageCamera.hpp"
 #include "ArchViz/WeatherReport.hpp"
+#include "SunStudy/SunStudyWeather.hpp"
 #include "ArchViz/HudShell.hpp"
 #include "ArchViz/DiligentScene.hpp"
 #include "SunStudyHudTestServices.hpp"
@@ -86,6 +87,18 @@ TEST (ViewerScreenshot, CompletedWeatherAddsSixSeasonalViewsToTheSunPageExport)
     figures->sky = std::make_shared<std::vector<double>> (145, 1000.);
     figures->coverage[0] = 1;
     figures->energy[0] = 42;
+    auto file = std::make_shared<evp::sunstudy::WeatherData> ();
+    auto run = std::make_shared<evp::sunstudy::PlantingClimate> ();
+    auto data = std::make_shared<evp::sunstudy::ClimatePaperData> ();
+    data->areas = { 1 };
+    data->skyView = { .75 };
+    data->pixels.assign (data->width * data->height, 0);
+    data->energy.resize (1);
+    data->energy.front ().fill (42);
+    run->paper = data;
+    run->sampleDli = run->sampleDaylightKlx = std::make_shared<const decltype (data->energy)> (data->energy);
+    figures->file = file;
+    figures->result = run;
     frame.weather = figures;
     frame.BeginPageExport ();
     for (int i = 1; i < 4; ++i)
@@ -102,6 +115,11 @@ TEST (ViewerScreenshot, CompletedWeatherAddsSixSeasonalViewsToTheSunPageExport)
         std::vector<uint8_t> pixels;
         std::vector<PaperViewportRect> tiles;
         ASSERT_TRUE (ComposeReportPage (page, pixels, &tiles));
+        ASSERT_EQ (pixels.size (), 1754u * 1240u * 4u);
+        // Centre of the January DLI tile: measured high end of Viridis.
+        const size_t colour = 4 * (size_t (223 * 1754 / 1600) * 1754 + size_t (1050 * 1754 / 1600));
+        EXPECT_GT (pixels[colour], 220);
+        EXPECT_LT (pixels[colour + 2], 100);
         ASSERT_EQ (tiles.size (), 6u);
         for (const auto& rect : tiles)
             EXPECT_GT (rect.h, 0);

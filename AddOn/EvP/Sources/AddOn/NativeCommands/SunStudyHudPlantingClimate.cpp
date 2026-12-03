@@ -18,6 +18,8 @@
 #include "SunStudy/SunStudyStore.hpp"
 #include "SunStudy/SunStudyThreadPolicy.hpp"
 #include "ArchViz/WeatherReport.hpp"
+#include "Geometry/QueryEngine.hpp"
+#include "SunStudy/SunStudyReading.hpp"
 #include "ArchViz/PlantingFiles.hpp"
 
 #include <algorithm>
@@ -75,6 +77,47 @@ void Publish (const Want& want, const std::function<void (PlantingClimate&)>& ed
         gClimate.year == want.year && want.weather && gClimate.weatherSha256 == want.weather->identity.sha256 &&
         gClimate.luxThreshold == want.luxThreshold)
         edit (gClimate);
+}
+
+// One oblique orthographic view of the captured geometry. All monthly maps
+// reuse these exact intersections; only the measured quantity changes.
+void PaperGeometry (const ss::StudyRecord& record, ss::ClimatePaperData& paper)
+{
+    const auto scene = QueryIndexCache::Get ().For (record.snapshot);
+    if (!scene || record.positions.empty ())
+        return;
+    constexpr double tilt = .45;
+    double left = record.positions[0], right = left, low = record.positions[1] + tilt * record.positions[2], high = low;
+    for (size_t i = 0; i < record.positions.size (); i += 3) {
+        left = std::min (left, record.positions[i]);
+        right = std::max (right, record.positions[i]);
+        const double v = record.positions[i + 1] + tilt * record.positions[i + 2];
+        low = std::min (low, v);
+        high = std::max (high, v);
+    }
+    double z = record.positions[2];
+    for (const auto& mesh : record.snapshot->meshes)
+        z = std::max (z, mesh.bounds.mx[2]);
+    z += 1;
+    const double pitch = 1.08 * std::max ((right - left + record.gridSpacing) / paper.width,
+                                          (high - low + record.gridSpacing) / paper.height);
+    const double dir[] = { 0, tilt, -1 };
+    paper.pixels.assign (paper.width * paper.height, -1);
+    for (int y = 0; y < paper.height && !gCancel.load (); ++y)
+        for (int x = 0; x < paper.width; ++x) {
+            const double origin[] = { .5 * (right + left) + (x + .5 - .5 * paper.width) * pitch,
+                                      .5 * (high + low) + (.5 * paper.height - y - .5) * pitch - tilt * z, z };
+            const auto hit = scene->Raycast (origin, dir, 0);
+            if (!hit.hit)
+                continue;
+            ss::SunStudyReading reading;
+            uint8_t role;
+            double ceiling;
+            std::string error;
+            const bool ok = ss::SunStudyStore::Get ().ReadAt (record.id, record.snapshotId, hit.tri, hit.meshIndex,
+                                                              hit.point, reading, role, ceiling, error);
+            paper.pixels[y * paper.width + x] = ok && reading.measured && !reading.nearest ? int (reading.sample) : -2;
+        }
 }
 
 void Run (const Want& want)
@@ -156,6 +199,7 @@ void Run (const Want& want)
     // The intervals, with the host's sun.
     ss::ClimateRunRequest request;
     request.positions = record->positions;
+    request.comfortAreas = site.areas;
     request.normals = record->normals;
     request.sunSource = ss::SunSource::Host;
     request.rotation = sun.rotation;
@@ -264,6 +308,46 @@ void Run (const Want& want)
         unavailable += result.report.luxUnavailableHours[m];
     }
     auto sampleDli = std::make_shared<const std::vector<ss::rust::Monthly>> (std::move (result.dli));
+    auto paper = std::make_shared<ss::ClimatePaperData> ();
+    paper->validHours = result.report.validHours;
+    paper->missingHours = result.report.missingHours;
+    paper->areas = site.areas;
+    paper->skyView = std::move (result.skyView);
+    paper->energy = std::move (totals);
+    double diffuse = 0, incoming = 0;
+    for (size_t s = 0; s < site.areas.size (); ++s) {
+        const double a = site.areas[s];
+        const double* n = &record->normals[3 * s];
+        if (std::abs (n[2]) > .7071)
+            paper->horizontalArea += a;
+        else {
+            double az = std::atan2 (n[0], n[1]) + sun.rotation;
+            int sector = int (std::floor (az / (.5 * 3.141592653589793) + .5));
+            paper->orientationArea[(sector % 4 + 4) % 4] += a;
+        }
+        for (size_t m = 0; m < 12; ++m) {
+            if (!(paper->validHours[m] > 0))
+                paper->energy[s][m] = nan;
+            if (!std::isfinite (paper->energy[s][m]))
+                continue;
+            diffuse += a * result.diffuse[s][m];
+            incoming += a * paper->energy[s][m] * 1000;
+        }
+    }
+    paper->diffuseFraction = incoming > 0 ? diffuse / incoming : nan;
+    std::array<double, 372> weights {};
+    paper->dailyUtci.fill (0);
+    for (size_t k = 0; k < result.intervalUtci.size (); ++k) {
+        const auto& r = weather.records[kept[k]];
+        const size_t day = (r.month - 1) * 31 + r.day - 1;
+        if (std::isfinite (result.intervalUtci[k])) {
+            paper->dailyUtci[day] += result.intervalUtci[k] * request.intervals[k].hours;
+            weights[day] += request.intervals[k].hours;
+        }
+    }
+    for (size_t d = 0; d < weights.size (); ++d)
+        paper->dailyUtci[d] = weights[d] > 0 ? paper->dailyUtci[d] / weights[d] : nan;
+    PaperGeometry (*record, *paper);
     const double seconds = std::chrono::duration<double> (std::chrono::steady_clock::now () - started).count ();
     figures.station = weather.identity.city + ", " + weather.identity.country;
     figures.studyId = want.studyId;
@@ -283,6 +367,7 @@ void Run (const Want& want)
             return;
         c.state = PlantingClimate::State::Ready;
         c.station = figures.station;
+        c.paper = paper;
         c.skyRotation = request.rotation;
         if (std::any_of (result.report.validHours.begin (), result.report.validHours.end (),
                          [] (double h) { return h > 0; }))

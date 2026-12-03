@@ -41,6 +41,7 @@ enum class SunSource : uint8_t {
 };
 
 struct ClimateRunRequest {
+    std::vector<double> comfortAreas;       // when supplied, also report interval UTCI over valid receiver area
     std::vector<double> positions, normals; // 3 per sample
     std::vector<uint8_t> available;         // 1 traced, 0 excluded; empty: all traced
     std::vector<rust::ClimateInterval> intervals;
@@ -58,6 +59,7 @@ struct ClimateRunRequest {
 };
 
 struct ClimateRunResult {
+    std::vector<double> intervalUtci;
     std::vector<double> skyExposure;
     // Per sample of the request, January first; NaN for an excluded sample.
     std::vector<rust::Monthly> direct, diffuse, reflected, dli;

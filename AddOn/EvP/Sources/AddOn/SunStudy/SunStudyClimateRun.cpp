@@ -34,7 +34,8 @@ bool RunClimate (const ITraversal& traversal, const ClimateRunRequest& request, 
         return false;
     }
     if (request.positions.size () % 3 != 0 || request.normals.size () != request.positions.size () ||
-        (!request.available.empty () && request.available.size () != count)) {
+        (!request.available.empty () && request.available.size () != count) ||
+        (!request.comfortAreas.empty () && request.comfortAreas.size () != count)) {
         error = "ClimateRun: positions, normals and availability must describe the same samples";
         return false;
     }
@@ -122,15 +123,26 @@ bool RunClimate (const ITraversal& traversal, const ClimateRunRequest& request, 
         }
         if (!request.comfortWeather.empty ()) {
             ComfortInterval comfort (request.comfortWeather[k], interval);
+            double weighted = 0, area = 0;
+            const auto add = [&] (size_t s, ComfortView view, bool lit) {
+                const double value = comfort.Add (view, lit, out.comfort[index[s]]);
+                if (!request.comfortAreas.empty () && std::isfinite (value)) {
+                    const double a = request.comfortAreas[index[s]];
+                    weighted += a * value;
+                    area += a;
+                }
+            };
             for (const auto& [s, view] : views)
-                comfort.Add (view, !beam.empty () && beam[s] == uint8_t (rust::SkyPath::Open), out.comfort[index[s]]);
+                add (s, view, !beam.empty () && beam[s] == uint8_t (rust::SkyPath::Open));
             std::vector<uint8_t> standingBeam;
             if (interval.NeedsBeam () && !tilted.empty () &&
                 !TraceBeam (traversal, standingOrigins, up, interval.sun, standingOptions, standingBeam, error))
                 return false;
             for (size_t t = 0; t < tilted.size (); ++t)
-                comfort.Add (tiltedViews[t], !standingBeam.empty () && standingBeam[t] == uint8_t (rust::SkyPath::Open),
-                             out.comfort[index[tilted[t]]]);
+                add (tilted[t], tiltedViews[t],
+                     !standingBeam.empty () && standingBeam[t] == uint8_t (rust::SkyPath::Open));
+            if (!request.comfortAreas.empty ())
+                out.intervalUtci.push_back (area > 0 ? weighted / area : kNaN);
         }
         if (progress)
             progress (k + 1, total);

@@ -84,17 +84,17 @@ double ComfortInterval::Utci (double radiantC, bool& limited) const
     return utciValid ? value : std::numeric_limits<double>::quiet_NaN ();
 }
 
-void ComfortInterval::Add (ComfortView view, bool sunlit, ComfortSample& sample) const
+double ComfortInterval::Add (ComfortView view, bool sunlit, ComfortSample& sample) const
 {
     if (!radiantValid)
-        return;
+        return std::nan ("");
     const double longwave = view.skyFraction * infrared + (1.0 - view.skyFraction) * surfaceFlux;
     const double shortwave = (sunlit ? 0.22 * direct : 0.0) + 0.5 * (view.diffuseShare * diffuse + reflected);
     const double radiantC = std::sqrt (std::sqrt ((longwave + 0.7 / 0.97 * shortwave) / kSigma)) - 273.15;
     sample.mrtSum[month] += radiantC * hours;
     sample.mrtHours[month] += hours;
     if (!utciValid)
-        return;
+        return std::nan ("");
     bool limited;
     const double utci = Utci (radiantC, limited);
     // Cold-side boundaries enter the warmer class; 26 C is still no stress.
@@ -108,5 +108,6 @@ void ComfortInterval::Add (ComfortView view, bool sunlit, ComfortSample& sample)
         sample.comfortableHours[month] += hours;
     if (limited)
         sample.clampedHours[month] += hours;
+    return utci;
 }
 } // namespace evp::sunstudy

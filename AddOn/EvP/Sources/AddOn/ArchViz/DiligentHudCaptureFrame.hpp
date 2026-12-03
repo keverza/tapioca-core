@@ -102,7 +102,7 @@ struct CaptureFrame {
         formats[reportType] = pageFormat;
         aspects[reportType] = tileAspect;
         reportType = page;
-        pageFormat = formats[page];
+        pageFormat = page == int (ReportTemplate::Weather) ? 0 : formats[page];
         tileAspect = aspects[page];
         clocks.clear ();
         if (page == 0) {

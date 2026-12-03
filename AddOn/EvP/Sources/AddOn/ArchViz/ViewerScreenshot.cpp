@@ -536,6 +536,8 @@ static bool RenderPaperLegend (Diligent::IRenderDevice* device, Diligent::IDevic
                                std::string& error)
 {
     const auto page = ReportPageFormat (report.format);
+    if (report.type == ReportTemplate::Weather)
+        return true; // the climate sheet has its own printed keys
     const float scale = page.width / 1500.f;
     const auto height = hud.CaptureLegendHeight (scale);
     if (!RenderStrip (

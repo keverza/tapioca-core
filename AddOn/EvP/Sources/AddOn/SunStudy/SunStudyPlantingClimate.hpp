@@ -4,7 +4,19 @@
 #include <memory>
 
 namespace evp::sunstudy {
+struct ClimatePaperData {
+    static constexpr int width = 260, height = 150;
+    std::vector<int> pixels; // sample index, -1 background, -2 unmeasured geometry
+    std::vector<rust::Monthly> energy;
+    std::vector<double> skyView, areas;
+    std::array<double, 372> dailyUtci; // month x 31 days; NaN for no estimate
+    double diffuseFraction = 0;
+    double horizontalArea = 0;
+    std::array<double, 4> orientationArea {};
+    rust::Monthly validHours {}, missingHours {};
+};
 struct PlantingClimate {
+    std::shared_ptr<const ClimatePaperData> paper;
     enum class State : uint8_t { Idle, Capturing, Tracing, Ready, Failed };
     State state = State::Idle;
     std::string studyId;
