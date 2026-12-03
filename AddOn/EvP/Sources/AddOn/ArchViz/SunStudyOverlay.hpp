@@ -263,6 +263,7 @@ struct SunStudyViewSettings {
     // Planting tab's selected plant and the light classes it accepts. Read
     // only with bands. 0 = none.
     uint32_t hatchBandMask = 0;
+    bool interpolateCells = false; // Sun hours show the measured receiver cell.
     // The hours colours: the HUD's gradient preset's stops (#102); fewer than two
     // keeps the scene's default ramp (ArchViz/SunStudyPreview.hpp kSunLegacyRamp).
     overlaylayers::ColourStop ramp[overlaylayers::kMaxStops] = {};

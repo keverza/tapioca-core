@@ -365,7 +365,7 @@ struct DiligentSceneConstants {
     // ---- appended for the planting HIGHLIGHT (#278) ---------------------------
     // x = a bit mask of the stepped gradient's bands drawn hatched (a selected
     // plant's accepted light classes), as a small integer value; 0 = none.
-    // yzw unused. Appended for the reason sunStudyParams gives.
+    // y = interpolate cells for a contour preview. zw unused.
     float sunStudyHatch[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 };
 
@@ -485,7 +485,7 @@ cbuffer ArchVizConstants
     float4   g_textureRotation; // #252 per range: xy = (cos, sin) of the material's texture rotation
     float4   g_emission;
     float4   g_finishing;
-    float4   g_sunStudyHatch;   // x = bands drawn hatched, as a bit mask value (#278)
+    float4   g_sunStudyHatch;   // x = bands drawn hatched; y = interpolate cells
 };
 
 // The section plane's signed distance, for SV_ClipDistance0: negative is cut away.
@@ -1161,7 +1161,7 @@ void main (in PSInput psIn, in uint primitiveId : SV_PrimitiveID, out PSOutput p
     // borrows from it. The filter above, the areas and the inspector still
     // read whole cells.
     float shownHours = hours;
-    {
+    if (g_sunStudyHatch.y > 0.5) {
         float fu = dot (relative, face.uAxisAndStart.xyz) * face.originAndInvSpacing.w - face.uAxisAndStart.w - 0.5;
         float fv = dot (relative, face.vAxisAndStart.xyz) * face.originAndInvSpacing.w - face.vAxisAndStart.w - 0.5;
         float2 last = face.tile.zw - 1.0;

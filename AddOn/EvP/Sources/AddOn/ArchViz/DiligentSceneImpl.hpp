@@ -514,6 +514,7 @@ struct geomsrv::archviz::DiligentScene::Impl {
     uint32_t sunFanMask[3] = { 0u, 0u, 0u };
     uint32_t sunFanCount = 0;
     uint32_t sunHatchBandMask = 0; // SunStudyViewSettings::hatchBandMask
+    bool sunInterpolateCells = false;
     // The hours view's display postprocess, HUD-only like the filter above.
     bool sunShadowOverlay = false;
     uint32_t sunLowSunRgba = 0x1F5FD1FFu;

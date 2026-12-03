@@ -391,6 +391,7 @@ TEST (SunStudyHud, ActiveWeatherMapKeepsSunStudyButtonAndRestoresItsPalette)
     map.studyId = gui.scene.sunStudy.studyId;
     gui.Frame ();
     ASSERT_TRUE (gui.state.planting.climateState.geometryPreview);
+    EXPECT_TRUE (SunStudyViewOf (gui.state).interpolateCells);
     EXPECT_EQ (SunStudyViewOf (gui.state).ramp[0].rgba, SunStudyRampStops ("viridis").front ().rgba);
     auto* window = ImGui::FindWindowByName ("sun study");
     ASSERT_NE (window, nullptr);
@@ -399,6 +400,7 @@ TEST (SunStudyHud, ActiveWeatherMapKeepsSunStudyButtonAndRestoresItsPalette)
     gui.Frame ();
     EXPECT_FALSE (map.shown);
     EXPECT_FALSE (gui.state.planting.climateState.geometryPreview);
+    EXPECT_FALSE (SunStudyViewOf (gui.state).interpolateCells);
     EXPECT_EQ (SunStudyViewOf (gui.state).ramp[0].rgba, SunStudyRampStops ("inferno").front ().rgba);
 }
 

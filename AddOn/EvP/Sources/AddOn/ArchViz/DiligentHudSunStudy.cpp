@@ -589,6 +589,10 @@ SunStudyViewSettings SunStudyViewOf (const HudState& state)
         state.sunShadowOverlay && state.shadowsEnabled && state.shadowMode == int (DiligentShadowMode::Pcf);
     const bool epw = state.planting.climateState.geometryPreview && state.analysisFocus.tab == analysistabs::kSunTab &&
                      !state.captureFrame.builder;
+    const bool paper =
+        state.captureFrame.builder && (state.captureFrame.active || state.sunShotBusy || state.sunShotRequested);
+    view.interpolateCells =
+        paper ? state.captureFrame.reportType == 3 : epw || state.analysisFocus.tab == analysistabs::kPlantingTab;
     const auto ramp =
         epw ? SunStudyRampStops ("viridis")
             : SunStudyRampStops (state.sunGradientPreset, state.sunGradientCustom, state.sunGradientFlipped);

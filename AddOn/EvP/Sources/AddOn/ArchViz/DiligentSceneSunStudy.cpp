@@ -688,6 +688,7 @@ void DiligentScene::DrawSunStudyTint (Diligent::IDeviceContext* context, Diligen
     constants.sunStudyPreview[3] = stepped ? float (impl_->sunBandCount) : 0.0f;
     std::copy (impl_->sunBandEdges, impl_->sunBandEdges + 11, constants.sunStudyBands);
     constants.sunStudyHatch[0] = stepped ? float (impl_->sunHatchBandMask & 0xfffu) : 0.0f;
+    constants.sunStudyHatch[1] = impl_->sunInterpolateCells ? 1.0f : 0.0f;
     SunStudyRgbaChannels (impl_->sunLowSunRgba, constants.sunStudyLowSun);
     SunStudyRgbaChannels (impl_->sunShadowRgba, constants.sunStudyShadowTint);
     for (int i = 0; i < 5; ++i)
@@ -826,6 +827,7 @@ void DiligentScene::SetSunStudyView (const SunStudyViewSettings& view)
     impl_->sunBandCount = view.bandCount;
     std::copy (view.bandEdges, view.bandEdges + 11, impl_->sunBandEdges);
     impl_->sunHatchBandMask = view.hatchBandMask;
+    impl_->sunInterpolateCells = view.interpolateCells;
     impl_->sunRampCount = std::clamp (view.rampCount, 0, int (overlaylayers::kMaxStops));
     std::copy (view.ramp, view.ramp + impl_->sunRampCount, impl_->sunRamp);
 }
