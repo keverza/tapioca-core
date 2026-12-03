@@ -49,6 +49,7 @@ namespace geomsrv::sunstudyhud {
 static Status s_status;
 static int s_cancels = 0;
 static int s_submissions = 0;
+static PlantingDli s_weatherMap;
 bool Submit (const Request&, std::string&, uint64_t* acceptedRun)
 {
     ++s_submissions;
@@ -164,10 +165,11 @@ bool ShowPlantingClimateMap (const std::string&, int, bool, std::string& error)
 }
 void HidePlantingDli (bool)
 {
+    s_weatherMap = {};
 }
 PlantingDli CurrentPlantingDli ()
 {
-    return {};
+    return s_weatherMap;
 }
 bool PlantingDliHeldHours (const std::string&, std::vector<double>&)
 {
@@ -207,6 +209,7 @@ void ResetSunStudyHudServices ()
     using namespace geomsrv::sunstudyhud;
     s_status = {};
     s_cancels = s_submissions = 0;
+    s_weatherMap = {};
     s_period = {};
     s_profile = std::make_shared<PeriodProfile> ();
     s_shownView = {};
@@ -376,6 +379,28 @@ struct SectionGui {
         Frame (pointer, false);
     }
 };
+
+TEST (SunStudyHud, ActiveWeatherMapKeepsSunStudyButtonAndRestoresItsPalette)
+{
+    SectionGui gui;
+    gui.collapsed = true;
+    gui.pointOpen = 0;
+    gui.state.sunGradientPreset = "inferno";
+    auto& map = geomsrv::sunstudyhud::s_weatherMap;
+    map.shown = true;
+    map.studyId = gui.scene.sunStudy.studyId;
+    gui.Frame ();
+    ASSERT_TRUE (gui.state.planting.climateState.geometryPreview);
+    EXPECT_EQ (SunStudyViewOf (gui.state).ramp[0].rgba, SunStudyRampStops ("viridis").front ().rgba);
+    auto* window = ImGui::FindWindowByName ("sun study");
+    ASSERT_NE (window, nullptr);
+    ImGui::ActivateItemByID (window->GetID ("Sunstudy##sunview"));
+    gui.Frame ();
+    gui.Frame ();
+    EXPECT_FALSE (map.shown);
+    EXPECT_FALSE (gui.state.planting.climateState.geometryPreview);
+    EXPECT_EQ (SunStudyViewOf (gui.state).ramp[0].rgba, SunStudyRampStops ("inferno").front ().rgba);
+}
 
 struct ShadowPathGui : SectionGui {
     std::shared_ptr<const geomsrv::Snapshot> previousMesh;

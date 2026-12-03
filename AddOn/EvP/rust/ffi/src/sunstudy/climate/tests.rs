@@ -191,6 +191,32 @@ fn a_run_crosses_the_boundary_and_reads_back_its_totals() {
     };
     assert_eq!(code, OK, "{}", message(&error));
     assert_eq!((report.sample_count, report.patch_count), (2, 145));
+    let mut sky = [0.0; 145];
+    // SAFETY: live handle and disjoint buffers; the shorter capacity is refused.
+    unsafe {
+        assert_ne!(
+            tapioca_sunstudy_climate_sky_exposure(
+                handle,
+                sky.as_mut_ptr(),
+                144,
+                error.as_mut_ptr(),
+                error.len()
+            ),
+            OK
+        );
+        assert!(sky.iter().all(|v| *v == 0.0));
+        assert_eq!(
+            tapioca_sunstudy_climate_sky_exposure(
+                handle,
+                sky.as_mut_ptr(),
+                sky.len(),
+                error.as_mut_ptr(),
+                error.len()
+            ),
+            OK
+        );
+    }
+    assert!(sky.iter().any(|v| *v > 0.0));
     let open = 600.0 * a.sin() + 120.0;
     assert!((report.open_horizontal[5] - open).abs() < 1e-9);
     // The file's GHI crosses the boundary beside the model's, for the check.

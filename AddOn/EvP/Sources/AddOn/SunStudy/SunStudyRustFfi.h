@@ -608,6 +608,8 @@ TapiocaStatus tapioca_sunstudy_climate_add (TapiocaSunStudyClimate* handle, cons
                                             TapiocaByteView beam, char* error, size_t errorCapacity);
 TapiocaStatus tapioca_sunstudy_climate_read (const TapiocaSunStudyClimate* handle,
                                              const TapiocaClimateReadOutput* output, char* error, size_t errorCapacity);
+TapiocaStatus tapioca_sunstudy_climate_sky_exposure (const TapiocaSunStudyClimate* handle, double* out, size_t count,
+                                                     char* error, size_t errorCapacity);
 
 /* Mean daily light integral per sample and month (mol/m2/day) over each
  * month's valid hours: capacity x 12 values, NaN without valid hours. A

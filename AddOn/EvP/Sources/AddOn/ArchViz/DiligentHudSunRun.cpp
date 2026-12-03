@@ -690,6 +690,7 @@ bool DrawSunStudyRunAction (HudState& state)
     state.sunRunWasCancelling = cancelling;
     switch (tapioca::ui::AnalysisRunControl ("##sunrunstart", view)) {
         case tapioca::ui::AnalysisRunAction::Run:
+            sunstudyhud::HidePlantingDli (true);
             SubmitRun (state);
             state.sunRunBusy = sunstudyhud::Current ().running;
             break;

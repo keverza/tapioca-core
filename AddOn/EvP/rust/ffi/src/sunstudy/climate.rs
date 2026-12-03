@@ -490,6 +490,37 @@ pub unsafe extern "C" fn tapioca_sunstudy_climate_add(
     }
 }
 
+/// Read integrated diffuse radiance in the same patch order as the masks.
+///
+/// # Safety
+/// `handle` must be live; `out` must hold `count` writable disjoint values.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn tapioca_sunstudy_climate_sky_exposure(
+    handle: *const ClimateHandle,
+    out: *mut f64,
+    count: usize,
+    error: *mut u8,
+    error_capacity: usize,
+) -> i32 {
+    // SAFETY: validate all regions and the exact patch count before writing.
+    unsafe {
+        call(error, error_capacity, || {
+            let mut regions = Regions::new(error, error_capacity)?;
+            regions.input(handle, 1);
+            regions.output(out, count);
+            regions.check()?;
+            let climate = climate(handle)?;
+            if count != climate.patch_count() {
+                return Err(Failure::Argument("SkyPatchCount"));
+            }
+            for (p, value) in climate.sky_exposure().enumerate() {
+                out.add(p).write(value);
+            }
+            Ok(())
+        })
+    }
+}
+
 /// The totals so far, the sky view factors and the report. With a capacity
 /// below the sample count only the report is written.
 ///

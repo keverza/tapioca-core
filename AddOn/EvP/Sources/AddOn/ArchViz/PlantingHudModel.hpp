@@ -130,6 +130,8 @@ struct ClimateState {
     bool viewportRose = false, skyDome = false;
     std::array<double, 2> roseOffset {};
     double roseNorth = 0;
+    double roseScale = 1;
+    bool geometryPreview = false;
     bool scanned = false;
     std::string folder;
     std::vector<std::string> files; // file names in the folder

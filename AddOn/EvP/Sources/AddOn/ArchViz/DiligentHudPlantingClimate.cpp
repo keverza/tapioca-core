@@ -368,15 +368,19 @@ void DliMapControls (pl::PlantingHud& hud, const std::string& studyId, const sun
     const bool shownHere = dli.shown && dli.studyId == studyId;
     std::string error;
     ImGui::TextUnformatted ("Preview on geometry");
-    if (ImGui::RadioButton ("Sun hours", !shownHere) && shownHere)
+    if (ImGui::Button ("Sun hours") && shownHere)
         sunstudyhud::HidePlantingDli (true);
     for (bool lux : { false, true }) {
         ImGui::SameLine ();
-        if (ImGui::RadioButton (lux ? "Daylight (klx)" : "Daily light integral", shownHere && lux == dli.daylightKlx)) {
+        ImGui::PushStyleColor (
+            ImGuiCol_Button,
+            ImGui::GetStyleColorVec4 (shownHere && lux == dli.daylightKlx ? ImGuiCol_ButtonActive : ImGuiCol_FrameBg));
+        if (ImGui::Button (lux ? "Daylight (klx)" : "Daily light integral")) {
             if (sunstudyhud::ShowPlantingClimateMap (studyId, hud.dliMonth, lux, error))
                 hud.mapDaylightKlx = lux;
             hud.dliError = error;
         }
+        ImGui::PopStyleColor ();
     }
     hudshell::ItemTip ("Draw each sample's selected climate quantity on the layer instead of its sun hours. The light "
                        "classes, areas, Fit and Scheme keep reading the sun hours.");
@@ -584,12 +588,24 @@ void DrawSunWeather (HudState& state, const DiligentSceneStats& scene)
     if (!climate.data)
         return;
     ImGui::Checkbox ("Wind rose in 3D view", &climate.viewportRose);
-    hudshell::ItemTip ("Drag the Wind rose handle to move it on the model's ground plane.");
+    hudshell::ItemTip ("Drag the centre dot to move the rose; drag the rim diamond to scale it.");
     if (climate.viewportRose && ImGui::SmallButton ("Reset rose position"))
         climate.roseOffset = {};
     ImGui::SameLine ();
     ImGui::Checkbox ("Sky dome", &climate.skyDome);
-    hudshell::ItemTip ("Show the sky sampling hemisphere around the model. The grid shows directions, not brightness.");
+    hudshell::ItemTip (
+        "After EPW analysis, colour shows integrated diffuse sky radiance over valid file intervals (Wh/m2/sr), scaled "
+        "from zero to the brightest patch. Before a result is available only the grid is shown.");
+    if (climate.skyDome) {
+        const auto run = sunstudyhud::CurrentPlantingClimate ();
+        if (run.skyExposure && !run.skyExposure->empty () && run.weatherSha256 == climate.data->identity.sha256 &&
+            run.year == state.sunRunYear)
+            ImGui::TextWrapped ("Diffuse sky exposure: 0 to %.2f kWh/m2/sr over valid weather intervals (Viridis).",
+                                *std::max_element (run.skyExposure->begin (), run.skyExposure->end ()) / 1000.);
+        else
+            ImGui::TextWrapped (
+                "Sky grid only. Complete an EPW run for this weather file and year to see diffuse exposure.");
+    }
     StationLines (climate, scene);
     if (scene.sunStudy.drawing && scene.sunStudy.analysisKind == 0 && !scene.sunStudy.studyId.empty ()) {
         WeatherLight (hud, climate, scene.sunStudy.studyId, state.sunRunYear);
@@ -623,17 +639,31 @@ void DrawSunWeather (HudState& state, const DiligentSceneStats& scene)
     MonthlyCharts (*climate.data);
 }
 
-bool DrawActiveWeatherMap (HudState& state, const std::string& studyId)
+bool WeatherMapActive (const std::string& studyId)
 {
     const auto map = sunstudyhud::CurrentPlantingDli ();
-    if (!map.shown || map.studyId != studyId)
-        return false;
-    state.sunView = 1; // the climate values are presented through the scalar atlas
-    ImGui::TextWrapped ("EPW geometry: %s | %s | scale 0 to %.1f",
-                        map.daylightKlx ? "daylight klx" : "DLI (mol/m2/day)", DliMonthName (map.month), map.top);
-    if (ImGui::Button ("Return to sun study views"))
-        sunstudyhud::HidePlantingDli (true);
-    return true;
+    return map.shown && map.studyId == studyId;
+}
+
+void LeaveWeatherMap ()
+{
+    sunstudyhud::HidePlantingDli (true);
+}
+
+void DrawWeatherViewButton (HudState& state, const std::string& studyId, float width)
+{
+    auto& hud = state.planting;
+    const auto run = sunstudyhud::CurrentPlantingClimate ();
+    const bool ready = run.state == sunstudyhud::PlantingClimate::State::Ready && run.studyId == studyId &&
+                       hud.climateState.data && run.weatherSha256 == hud.climateState.data->identity.sha256 &&
+                       run.year == state.sunRunYear;
+    ImGui::BeginDisabled (!ready);
+    ImGui::PushStyleColor (ImGuiCol_Button, ImGui::GetStyleColorVec4 (WeatherMapActive (studyId) ? ImGuiCol_ButtonActive
+                                                                                                 : ImGuiCol_FrameBg));
+    if (ImGui::Button ("EPW##sunview", ImVec2 (width, 0)))
+        sunstudyhud::ShowPlantingClimateMap (studyId, hud.dliMonth, hud.mapDaylightKlx, hud.dliError);
+    ImGui::PopStyleColor ();
+    ImGui::EndDisabled ();
 }
 
 void DrawPlantingWeather (HudState& state)

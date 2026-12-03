@@ -16,6 +16,8 @@ struct PlantingClimate {
     std::string error;          // Failed
     // Ready.
     std::string station;
+    double skyRotation = 0;
+    std::shared_ptr<const std::vector<double>> skyExposure;
     std::string reportFolder, reportError;
     double sunMeanDegrees = 0.0, sunMaxDegrees = 0.0; // the host check
     size_t samples = 0;

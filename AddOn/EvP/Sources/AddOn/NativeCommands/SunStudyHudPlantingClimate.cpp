@@ -20,6 +20,7 @@
 #include "ArchViz/WeatherReport.hpp"
 #include "ArchViz/PlantingFiles.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -282,6 +283,10 @@ void Run (const Want& want)
             return;
         c.state = PlantingClimate::State::Ready;
         c.station = figures.station;
+        c.skyRotation = request.rotation;
+        if (std::any_of (result.report.validHours.begin (), result.report.validHours.end (),
+                         [] (double h) { return h > 0; }))
+            c.skyExposure = std::make_shared<const std::vector<double>> (std::move (result.skyExposure));
         c.reportFolder = figures.reportFolder;
         c.reportError = figures.reportError;
         c.samples = result.traced;

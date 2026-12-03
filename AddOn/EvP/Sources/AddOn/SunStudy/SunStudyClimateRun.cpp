@@ -152,6 +152,7 @@ bool RunClimate (const ITraversal& traversal, const ClimateRunRequest& request, 
     for (size_t k = 0; k < index.size () && k < totals.skyView.size (); ++k)
         out.skyView[index[k]] = totals.skyView[k];
     out.report = totals.report;
+    out.skyExposure = std::move (totals.skyExposure);
     out.sunSource = request.sunSource;
     out.set = request.set;
     out.cellsPerSide = request.cellsPerSide;

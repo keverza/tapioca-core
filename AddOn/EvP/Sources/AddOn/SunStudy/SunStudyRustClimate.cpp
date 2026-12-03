@@ -193,6 +193,13 @@ bool RustClimate::Read (ClimateTotals& totals, std::string& error) const
     if (!Invoke (read, error)) // the report: the sample count
         return false;
     const size_t samples = report.sampleCount;
+    std::vector<double> exposure (report.patchCount);
+    if (!Invoke (
+            [&] (char* m, size_t n) {
+                return tapioca_sunstudy_climate_sky_exposure (handle_, exposure.data (), exposure.size (), m, n);
+            },
+            error))
+        return false;
     std::vector<double> direct (samples * 12), diffuse (samples * 12), reflected (samples * 12), skyView (samples);
     const bool lux = report.luxKept != 0;
     std::vector<double> luxHours (lux ? samples * 12 : 0), hoursAbove (lux ? samples * 12 : 0);
@@ -213,6 +220,7 @@ bool RustClimate::Read (ClimateTotals& totals, std::string& error) const
         return out;
     };
     totals.direct = rows (direct);
+    totals.skyExposure = std::move (exposure);
     totals.diffuse = rows (diffuse);
     totals.reflected = rows (reflected);
     totals.skyView = std::move (skyView);

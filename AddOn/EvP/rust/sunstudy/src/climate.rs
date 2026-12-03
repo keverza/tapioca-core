@@ -305,6 +305,11 @@ pub struct Climate {
 }
 
 impl Climate {
+    /// Integrated diffuse radiance in dome order, Wh/m²/sr over all valid intervals.
+    pub fn sky_exposure(&self) -> impl Iterator<Item = f64> + '_ {
+        (0..self.patch_count()).map(|p| self.field.iter().filter_map(|month| month.get(p)).sum())
+    }
+
     /// Start a run.
     ///
     /// # Errors

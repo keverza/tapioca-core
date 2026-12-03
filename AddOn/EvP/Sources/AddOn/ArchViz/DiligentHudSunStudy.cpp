@@ -587,10 +587,20 @@ SunStudyViewSettings SunStudyViewOf (const HudState& state)
     view.amPmEveningRgba = state.sunAmPmEveningRgba;
     view.shadowOverlay =
         state.sunShadowOverlay && state.shadowsEnabled && state.shadowMode == int (DiligentShadowMode::Pcf);
-    const auto ramp = SunStudyRampStops (state.sunGradientPreset, state.sunGradientCustom, state.sunGradientFlipped);
+    const bool epw = state.planting.climateState.geometryPreview && state.analysisFocus.tab == analysistabs::kSunTab &&
+                     !state.captureFrame.builder;
+    const auto ramp =
+        epw ? SunStudyRampStops ("viridis")
+            : SunStudyRampStops (state.sunGradientPreset, state.sunGradientCustom, state.sunGradientFlipped);
+    if (epw) {
+        view.viewOverride = 0;
+        view.blueThreshold = -1;
+        view.lo = 0;
+        view.hi = kSunHoursFilterOpenTop;
+    }
     view.rampCount = int (ramp.size ());
     std::copy (ramp.begin (), ramp.end (), view.ramp);
-    if (state.sunGradientStepped) {
+    if (state.sunGradientStepped && !epw) {
         view.bandCount = std::clamp (state.sunBandCount, kSunBandsMin, kSunBandsMax);
         std::copy (state.sunBandEdges, state.sunBandEdges + 11, view.bandEdges);
         SunStudyClampBandEdges (view.bandCount, view.bandEdges);
@@ -693,8 +703,8 @@ void DrawSunStudyHudSection (HudState& state, const DiligentSceneStats& scene)
     if (ImGui::CollapsingHeader ("Run sun study", study.drawing ? 0 : ImGuiTreeNodeFlags_DefaultOpen))
         DrawSunStudyRunControls (state, study);
     plantinghud::DrawSunWeather (state, scene);
-    if (study.drawing && plantinghud::DrawActiveWeatherMap (state, study.studyId))
-        return;
+    bool& epw = state.planting.climateState.geometryPreview;
+    epw = study.drawing && plantinghud::WeatherMapActive (study.studyId);
     // âš ï¸ ONLY WHILE A STUDY IS ON SCREEN. A range slider with nothing to filter
     // reads as a control that does nothing -- but the machine's LIMITS are worth
     // reading before the first study, so they alone stay reachable.
@@ -764,36 +774,40 @@ void DrawSunStudyHudSection (HudState& state, const DiligentSceneStats& scene)
     const bool obstruction = state.sunView == kObstructionView;
     const bool shadows = !obstruction && (current == 5 || current == 6 || current == 7);
     const bool roles = current == 4;
-    const float buttonWidth = (ImGui::GetContentRegionAvail ().x - 3.0f * ImGui::GetStyle ().ItemSpacing.x) / 4.0f;
-    ImGui::PushStyleColor (
-        ImGuiCol_Button,
-        ImGui::GetStyleColorVec4 (shadows || obstruction || roles ? ImGuiCol_FrameBg : ImGuiCol_ButtonActive));
-    if (ImGui::Button ("Sunstudy##sunview", ImVec2 (buttonWidth, 0)))
+    const float buttonWidth = (ImGui::GetContentRegionAvail ().x - 4.0f * ImGui::GetStyle ().ItemSpacing.x) / 5.0f;
+    const auto viewButton = [&] (const char* label, bool active) {
+        ImGui::PushStyleColor (ImGuiCol_Button,
+                               ImGui::GetStyleColorVec4 (active && !epw ? ImGuiCol_ButtonActive : ImGuiCol_FrameBg));
+        const bool clicked = ImGui::Button (label, ImVec2 (buttonWidth, 0));
+        ImGui::PopStyleColor ();
+        ImGui::SameLine ();
+        if (clicked && epw) {
+            plantinghud::LeaveWeatherMap ();
+            epw = false;
+        }
+        return clicked;
+    };
+    if (viewButton ("Sunstudy##sunview", !shadows && !obstruction && !roles))
         state.sunView = 1;
-    ImGui::PopStyleColor ();
-    ImGui::SameLine ();
-    ImGui::PushStyleColor (ImGuiCol_Button,
-                           ImGui::GetStyleColorVec4 (shadows ? ImGuiCol_ButtonActive : ImGuiCol_FrameBg));
-    if (ImGui::Button ("Shadows##sunview", ImVec2 (buttonWidth, 0))) {
+    if (viewButton ("Shadows##sunview", shadows)) {
         state.sunView = kMultipleView;
         state.sunFanInterval = kFanAmPm;
     }
-    ImGui::PopStyleColor ();
-    ImGui::SameLine ();
-    ImGui::PushStyleColor (ImGuiCol_Button,
-                           ImGui::GetStyleColorVec4 (obstruction ? ImGuiCol_ButtonActive : ImGuiCol_FrameBg));
-    if (ImGui::Button ("Obstruction##sunview", ImVec2 (buttonWidth, 0))) {
+    if (viewButton ("Obstruction##sunview", obstruction)) {
         state.sunView = kObstructionView;
         if (state.sunObstructionMode != 2)
             state.sunObstructionMode = 3; // the solar cut unless Whole day was chosen
     }
-    ImGui::PopStyleColor ();
-    ImGui::SameLine ();
-    ImGui::PushStyleColor (ImGuiCol_Button,
-                           ImGui::GetStyleColorVec4 (roles ? ImGuiCol_ButtonActive : ImGuiCol_FrameBg));
-    if (ImGui::Button ("Roles##sunview", ImVec2 (buttonWidth, 0)))
+    if (viewButton ("Roles##sunview", roles))
         state.sunView = 4;
-    ImGui::PopStyleColor ();
+    plantinghud::DrawWeatherViewButton (state, study.studyId, buttonWidth);
+    if (epw) {
+        state.sunView = 1;
+        ImGui::TextWrapped ("EPW geometry | %s | %s",
+                            state.planting.mapDaylightKlx ? "daylight klx" : "DLI (mol/m2/day)",
+                            plantinghud::DliMonthName (state.planting.dliMonth));
+        return;
+    }
 
     if (ChosenMode (state) == 4 || (ChosenMode (state) < 0 && study.debugMode == 4)) {
         Swatch ("##roleA", Rgb (0xf59e24), "analysis: measured");

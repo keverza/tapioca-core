@@ -26,6 +26,7 @@
 #include "ArchViz/SunPathLabels.hpp"
 #include "ArchViz/SunPathMoment.hpp"
 #include "ArchViz/SunPathScene.hpp"
+#include "ArchViz/SunStudyPreview.hpp"
 #include "Geometry/MeshStore.hpp"
 #include "NativeCommands/SunStudyHudRunner.hpp"
 #include "SunStudy/SunStudyBounds.hpp"
@@ -213,17 +214,45 @@ void RefreshSunStudySunPathData (HudState& state, const std::string& shownStudyI
     }
 }
 
-static void AppendSkyGrid (const SunPathFrame& frame, SunPathSceneGeometry& scene)
+static void AppendSkyGrid (const SunPathFrame& frame, SunPathSceneGeometry& scene,
+                           const sunstudyhud::PlantingClimate& run)
 {
     constexpr int sectors[] = { 30, 30, 24, 24, 18, 12, 6 };
-    const auto direction = [] (double az, double alt) {
+    const auto direction = [&] (double az, double alt) {
+        az -= run.skyRotation;
         return std::array<float, 3> { float (std::cos (alt) * std::sin (az)), float (std::cos (alt) * std::cos (az)),
                                       float (std::sin (alt)) };
     };
     auto& lines = scene.fine.depthTested;
     const auto colour = SunPathDisplayRgba (86, 148, 181, 175);
+    const bool filled = run.skyExposure && run.skyExposure->size () == 145;
+    const double peak = filled ? *std::max_element (run.skyExposure->begin (), run.skyExposure->end ()) : 0;
+    const auto ramp = SunStudyRampStops ("viridis");
+    size_t patch = 0;
     for (int ring = 0; ring <= 7; ++ring) {
         const double altitude = ring * kPi / 15;
+        if (filled) {
+            const int count = ring < 7 ? sectors[ring] : 1;
+            const double upper = std::min (kPi * .5, altitude + kPi / 15);
+            auto& mesh = scene.fine.translucent;
+            for (int i = 0; i < count; ++i, ++patch) {
+                const double fraction = peak > 0 ? (*run.skyExposure)[patch] / peak : 0;
+                const auto rgb = SunStudyRampColour (ramp, float (.5 + 9 * fraction));
+                const auto tint = SunPathDisplayRgba (rgb >> 24, (rgb >> 16) & 255, (rgb >> 8) & 255, 135);
+                const int slices = 120 / count;
+                for (int j = 0; j <= slices; ++j) {
+                    const double az = (i - .5 + double (j) / slices) * 2 * kPi / count;
+                    const uint32_t n = uint32_t (mesh.meshVertices.size ());
+                    for (double alt : { altitude, upper }) {
+                        float pos[3];
+                        SunPathWorld (frame, direction (az, alt).data (), pos);
+                        mesh.meshVertices.push_back ({ pos[0], pos[1], pos[2], 0, 0, 0, tint });
+                    }
+                    if (j)
+                        mesh.meshIndices.insert (mesh.meshIndices.end (), { n - 2, n, n - 1, n - 1, n, n + 1 });
+                }
+            }
+        }
         for (int i = 0; i < 120; ++i)
             AppendSunPathArcPiece (frame, direction (i * kPi / 60, altitude).data (),
                                    direction ((i + 1) * kPi / 60, altitude).data (), colour, lines);
@@ -239,7 +268,7 @@ static void AppendSkyGrid (const SunPathFrame& frame, SunPathSceneGeometry& scen
 static SunPathFrame RoseFrame (const SunPathFrame& dome, const planting::ClimateState& climate)
 {
     auto rose = dome;
-    rose.radius *= .24;
+    rose.radius *= .24 * climate.roseScale;
     rose.centre[0] += dome.radius * (.85 + climate.roseOffset[0]);
     rose.centre[1] += dome.radius * climate.roseOffset[1];
     rose.centre[2] = rose.groundZ += .02;
@@ -289,29 +318,50 @@ static void DragStationRose (const SunPathFrame& dome, planting::ClimateState& c
     ImVec2 screen;
     if (!m || !w || !h || !Project (rose.centre, m, w, h, screen))
         return;
-    ImGui::SetNextWindowPos (screen, ImGuiCond_Always, ImVec2 (.5f, .5f));
-    ImGui::SetNextWindowBgAlpha (.78f);
-    if (ImGui::Begin ("##wind-rose-anchor", nullptr,
-                      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize |
-                          ImGuiWindowFlags_NoSavedSettings)) {
-        ImGui::Button ("Wind rose");
-        if (ImGui::IsItemActive () && ImGui::IsMouseDragging (0)) {
-            const auto mouse = ImGui::GetMousePos ();
-            const double x = 2 * mouse.x / w - 1, y = 1 - 2 * mouse.y / h;
-            // Intersect the cursor ray with the fixed world-Z plane in row-vector clip space.
-            const double a = m[0] - x * m[3], b = m[4] - x * m[7], c = m[1] - y * m[3], d = m[5] - y * m[7];
-            const double u = x * m[15] - m[12] + rose.groundZ * (x * m[11] - m[8]),
-                         v = y * m[15] - m[13] + rose.groundZ * (y * m[11] - m[9]);
-            const double det = a * d - b * c;
-            if (std::abs (det) > 1e-10) {
-                const double point[3] = { (u * d - b * v) / det, (a * v - c * u) / det, rose.groundZ };
-                if (Project (point, m, w, h, screen))
-                    climate.roseOffset = { (point[0] - dome.centre[0]) / dome.radius - .85,
-                                           (point[1] - dome.centre[1]) / dome.radius };
+    for (bool scale : { false, true }) {
+        const double handle[3] = { rose.centre[0] + (scale ? rose.radius * 1.07 : 0), rose.centre[1], rose.groundZ };
+        if (!Project (handle, m, w, h, screen))
+            continue;
+        ImGui::SetNextWindowPos (screen, ImGuiCond_Always, ImVec2 (.5f, .5f));
+        const float side = ImGui::GetFontSize ();
+        ImGui::SetNextWindowSize (ImVec2 (side, side));
+        ImGui::PushStyleVar (ImGuiStyleVar_WindowPadding, ImVec2 (0, 0));
+        ImGui::PushStyleVar (ImGuiStyleVar_WindowMinSize, ImVec2 (1, 1));
+        if (ImGui::Begin (scale ? "##wind-scale" : "##wind-move", nullptr,
+                          ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground |
+                              ImGuiWindowFlags_NoSavedSettings)) {
+            ImGui::InvisibleButton ("##grip", ImVec2 (side, side));
+            auto* draw = ImGui::GetWindowDrawList ();
+            const auto ink = ImGui::GetColorU32 (ImGui::IsItemHovered () ? ImGuiCol_ButtonHovered : ImGuiCol_Text);
+            draw->AddCircleFilled (screen, side * .30f, ink, scale ? 4 : 16);
+            if (ImGui::IsItemHovered ())
+                ImGui::SetTooltip (scale ? "Drag to scale" : "Drag to move");
+            if (ImGui::IsItemActive () && ImGui::IsMouseDragging (0)) {
+                const auto mouse = ImGui::GetMousePos ();
+                const double x = 2 * mouse.x / w - 1, y = 1 - 2 * mouse.y / h;
+                // Intersect the cursor ray with the fixed world-Z plane in row-vector clip space.
+                const double a = m[0] - x * m[3], b = m[4] - x * m[7], c = m[1] - y * m[3], d = m[5] - y * m[7];
+                const double u = x * m[15] - m[12] + rose.groundZ * (x * m[11] - m[8]),
+                             v = y * m[15] - m[13] + rose.groundZ * (y * m[11] - m[9]);
+                const double det = a * d - b * c;
+                if (std::abs (det) > 1e-10) {
+                    const double point[3] = { (u * d - b * v) / det, (a * v - c * u) / det, rose.groundZ };
+                    if (Project (point, m, w, h, screen)) {
+                        if (scale)
+                            climate.roseScale =
+                                std::clamp (std::hypot (point[0] - rose.centre[0], point[1] - rose.centre[1]) /
+                                                (.24 * 1.07 * dome.radius),
+                                            .15, 4.);
+                        else
+                            climate.roseOffset = { (point[0] - dome.centre[0]) / dome.radius - .85,
+                                                   (point[1] - dome.centre[1]) / dome.radius };
+                    }
+                }
             }
         }
+        ImGui::End ();
+        ImGui::PopStyleVar (2);
     }
-    ImGui::End ();
 }
 
 void DrawSunStudySunPath (HudState& state, const float viewProj[16], uint32_t width, uint32_t height)
@@ -326,11 +376,20 @@ void DrawSunStudySunPath (HudState& state, const float viewProj[16], uint32_t wi
     auto& climate = state.planting.climateState;
     const bool rose = climate.viewportRose && climate.data;
     uint64_t weatherKey = 173;
+    sunstudyhud::PlantingClimate run;
+    if (sky) {
+        run = sunstudyhud::CurrentPlantingClimate ();
+        if (run.weatherSha256 != climate.data->identity.sha256 || run.year != state.sunRunYear)
+            run = {};
+        MixValue (weatherKey, run.skyExposure.get ());
+        MixValue (weatherKey, run.skyRotation);
+    }
     if (rose) {
         SunPathFrame dome;
         if (Dome (state, dome.centre, dome.radius, dome.groundZ) && !state.readOnly)
             DragStationRose (dome, climate, viewProj, width, height);
         MixValue (weatherKey, climate.roseOffset);
+        MixValue (weatherKey, climate.roseScale);
         MixValue (weatherKey, climate.roseNorth);
         Mix (weatherKey, climate.data->identity.sha256.data (), climate.data->identity.sha256.size ());
     }
@@ -347,7 +406,7 @@ void DrawSunStudySunPath (HudState& state, const float viewProj[16], uint32_t wi
         if (!state.sunPathScene || state.sunPathSceneBuilt != key) {
             auto scene = std::make_shared<SunPathSceneGeometry> ();
             if (sky)
-                AppendSkyGrid (dome, *scene);
+                AppendSkyGrid (dome, *scene, run);
             if (rose)
                 AppendStationRose (dome, climate, *scene);
             state.sunPathScene = std::move (scene);
@@ -512,7 +571,7 @@ void DrawSunStudySunPath (HudState& state, const float viewProj[16], uint32_t wi
         dome.groundZ = groundZ;
         auto scene = std::make_shared<SunPathSceneGeometry> ();
         if (sky)
-            AppendSkyGrid (dome, *scene);
+            AppendSkyGrid (dome, *scene, run);
         if (rose)
             AppendStationRose (dome, climate, *scene);
         AppendSunPathCompass (dome, path->northRadians, *scene);

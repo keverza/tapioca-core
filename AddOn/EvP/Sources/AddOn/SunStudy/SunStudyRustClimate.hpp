@@ -134,6 +134,7 @@ struct ClimateReport {
 using Monthly = std::array<double, 12>;
 
 struct ClimateTotals {
+    std::vector<double> skyExposure;                 // integrated diffuse radiance, Wh/m2/sr per sky patch
     std::vector<Monthly> direct, diffuse, reflected; // Wh/m2, January first
     std::vector<double> skyView;                     // 0-1, open paths only
     // Exterior illuminance, empty unless kept: lux-hours and hours at or

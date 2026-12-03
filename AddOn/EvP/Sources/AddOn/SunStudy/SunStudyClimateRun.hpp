@@ -58,6 +58,7 @@ struct ClimateRunRequest {
 };
 
 struct ClimateRunResult {
+    std::vector<double> skyExposure;
     // Per sample of the request, January first; NaN for an excluded sample.
     std::vector<rust::Monthly> direct, diffuse, reflected, dli;
     // Exterior illuminance when asked: lux-hours and hours at or above the

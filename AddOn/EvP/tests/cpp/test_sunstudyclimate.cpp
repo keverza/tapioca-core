@@ -225,6 +225,15 @@ TEST (SunStudyClimate, AnOpenHorizontalSampleReceivesTheHorizontalTotal)
     ClimateTotals totals;
     ASSERT_TRUE (run->Read (totals, error)) << error;
     const double open = 600.0 * std::sin (a) + 120.0;
+    std::vector<evp::sunstudy::rust::SkyPatch> patches;
+    ASSERT_TRUE (evp::sunstudy::rust::SkyPatches (setup.set, setup.rotation, patches, error));
+    ASSERT_EQ (patches.size (), totals.skyExposure.size ());
+    double skyHorizontal = 0;
+    for (size_t p = 0; p < patches.size (); ++p)
+        skyHorizontal += totals.skyExposure[p] * patches[p].moment[2];
+    EXPECT_NEAR (skyHorizontal, interval.dhi * interval.hours, 1e-8);
+    EXPECT_GT (*std::max_element (totals.skyExposure.begin (), totals.skyExposure.end ()),
+               *std::min_element (totals.skyExposure.begin (), totals.skyExposure.end ()));
     EXPECT_NEAR (totals.report.openHorizontal[5], open, 1e-9);
     EXPECT_NEAR (totals.Total (0, 5), open, 1e-9 * open);
     EXPECT_EQ (totals.report.validHours[5], 1.0);

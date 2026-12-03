@@ -59,7 +59,8 @@ pub use climate::{
     ClimateCreateRequest, ClimateHandle, ClimateIntervalRecord, ClimateReadOutput,
     ClimateReportRecord, SkyCellRecord, SkyPatchRecord, tapioca_sunstudy_climate_add,
     tapioca_sunstudy_climate_create, tapioca_sunstudy_climate_destroy,
-    tapioca_sunstudy_climate_read, tapioca_sunstudy_sky_cells, tapioca_sunstudy_sky_patches,
+    tapioca_sunstudy_climate_read, tapioca_sunstudy_climate_sky_exposure,
+    tapioca_sunstudy_sky_cells, tapioca_sunstudy_sky_patches,
 };
 pub use follower::{
     FollowerEvent, FollowerHandle, FollowerSnapshot, FollowerTextOutput,
