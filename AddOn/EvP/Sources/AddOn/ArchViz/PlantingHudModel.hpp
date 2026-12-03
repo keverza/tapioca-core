@@ -124,6 +124,7 @@ struct CatalogueState {
 
 // The weather file the Climate section shows (#155 P1). Not a light input yet.
 struct ClimateState {
+    std::vector<std::string> hoveredElements;
     std::array<std::array<double, 5>, 16> windBandHours {};
     double calmHours = 0.0, windMissingHours = 0.0;
     int timelineDay = 0;

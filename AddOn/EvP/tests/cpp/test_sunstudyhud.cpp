@@ -50,6 +50,7 @@ static Status s_status;
 static int s_cancels = 0;
 static int s_submissions = 0;
 static PlantingDli s_weatherMap;
+static PlantingClimate s_climate;
 bool Submit (const Request&, std::string&, uint64_t* acceptedRun)
 {
     ++s_submissions;
@@ -155,7 +156,7 @@ void RequestPlantingClimate (const std::string&, std::shared_ptr<const evp::suns
 }
 PlantingClimate CurrentPlantingClimate ()
 {
-    return {};
+    return s_climate;
 }
 // The DLI map (#278): never shown offline.
 bool ShowPlantingClimateMap (const std::string&, int, bool, std::string& error)
@@ -211,6 +212,7 @@ void ResetSunStudyHudServices ()
     s_cancels = s_submissions = 0;
     s_weatherMap = {};
     s_period = {};
+    s_climate = {};
     s_profile = std::make_shared<PeriodProfile> ();
     s_shownView = {};
     s_viewRequests = s_cacheClears = 0;
@@ -402,6 +404,30 @@ TEST (SunStudyHud, ActiveWeatherMapKeepsSunStudyButtonAndRestoresItsPalette)
     EXPECT_FALSE (gui.state.planting.climateState.geometryPreview);
     EXPECT_FALSE (SunStudyViewOf (gui.state).interpolateCells);
     EXPECT_EQ (SunStudyViewOf (gui.state).ramp[0].rgba, SunStudyRampStops ("inferno").front ().rgba);
+}
+
+TEST (SunStudyHud, SunBuilderOffersOnlyTheCompletedRunForItsStudyStationAndYear)
+{
+    SectionGui gui;
+    auto file = std::make_shared<evp::sunstudy::WeatherData> ();
+    file->identity.sha256 = "station-file";
+    gui.state.planting.climateState.data = file;
+    auto& run = geomsrv::sunstudyhud::s_climate;
+    run.studyId = "host-study";
+    run.year = gui.state.sunRunYear;
+    run.state = decltype (run.state)::Ready;
+    plantinghud::AttachWeatherPage (gui.state, run.studyId);
+    EXPECT_FALSE (gui.state.captureFrame.weather);
+    run.weatherSha256 = file->identity.sha256;
+    plantinghud::AttachWeatherPage (gui.state, "other-study");
+    EXPECT_FALSE (gui.state.captureFrame.weather);
+    ++run.year;
+    plantinghud::AttachWeatherPage (gui.state, run.studyId);
+    EXPECT_FALSE (gui.state.captureFrame.weather);
+    --run.year;
+    plantinghud::AttachWeatherPage (gui.state, run.studyId);
+    ASSERT_TRUE (gui.state.captureFrame.weather);
+    EXPECT_EQ (gui.state.captureFrame.reportType, int (ReportTemplate::Weather));
 }
 
 struct ShadowPathGui : SectionGui {

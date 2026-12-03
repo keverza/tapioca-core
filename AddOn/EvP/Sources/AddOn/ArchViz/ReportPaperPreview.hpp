@@ -33,7 +33,7 @@ inline void CopyPaperScene (CaptureFrame& f, Diligent::IRenderDevice* device, Di
     if (!f.active || !f.builder || !f.paperCache ||
         (!f.paperCache->page.pending && !(f.measuredDraft && !f.clockImages.empty ())) || !colour)
         return;
-    const bool byClock = f.measuredDraft || (f.reportType == int (ReportTemplate::Analysis) && !f.panelSteps.empty ());
+    const bool byClock = f.measuredDraft || (UsesClockViews (ReportTemplate (f.reportType)) && !f.panelSteps.empty ());
     if (byClock &&
         (f.liveColumn >= f.clockImages.size () || f.liveColumn >= f.paperCache->clockTextures.size () ||
          (f.measuredDraft ? f.liveStep < 0 : f.liveColumn >= f.panelSteps.size () || f.panelSteps[f.liveColumn] < 0)))
@@ -92,27 +92,30 @@ inline void UpdateReportPaper (Diligent::IRenderDevice* device, CaptureFrame& f,
     }
     if (f.paperDirty) {
         f.clockImages.assign (f.panelSteps.size () * (f.measuredDraft ? 3 : 1), 0);
+        // The current study cannot stand in for all three dated EPW rows.
+        if (f.reportType == int (ReportTemplate::Weather) && !f.measuredDraft)
+            f.clockImages.clear ();
         cache.clockTextures.clear ();
         cache.clockTextures.resize (f.clockImages.size ());
         cache.tilesToRefresh = f.clockImages.size ();
         f.liveColumn = 0;
         p = {};
         p.type = ReportTemplate (f.reportType);
-        if (p.type == ReportTemplate::Access)
-            p.subtitle = f.epwSummary;
+        if (p.type == ReportTemplate::Weather)
+            p.weather = f.weather;
         p.format = f.pageFormat;
         p.pending = true;
         p.clocks = f.clocks;
-        const size_t cols = f.reportType == 0 ? p.clocks.size () : 1;
+        const size_t cols = UsesClockViews (p.type) ? p.clocks.size () : 1;
         for (int row = 0; row < 3; ++row)
             for (size_t c = 0; c < cols; ++c) {
                 ReportPanel t;
                 t.date = !row ? "20 March" : (row == 1) != south ? "21 June" : "21 December";
                 t.season = !row ? "Equinox" : row == 1 ? "Summer solstice" : "Winter solstice";
-                t.metric =
-                    f.reportType == int (ReportTemplate::Analysis) && c < f.panelSteps.size () && f.panelSteps[c] < 0
-                        ? "Not measured"
-                        : "Current study";
+                t.metric = UsesClockViews (p.type) && c < f.panelSteps.size () && f.panelSteps[c] < 0 ? "Not measured"
+                                                                                                      : "Current study";
+                if (p.weather && !f.measuredDraft)
+                    t.metric = "Render preview for this date";
                 p.panels.push_back (std::move (t));
             }
         if (legend)

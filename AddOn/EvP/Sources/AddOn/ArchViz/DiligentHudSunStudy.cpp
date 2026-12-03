@@ -95,7 +95,9 @@ int ChosenMode (const HudState& state)
         (state.captureFrame.active || state.sunShotRequested || state.sunShotBusy))
         return state.captureFrame.entryMode;
     if (state.captureFrame.builder && (state.captureFrame.active || state.sunShotRequested || state.sunShotBusy))
-        return state.captureFrame.reportType >= 2 ? 0 : state.captureFrame.reportType == 1 ? 6 : 5; // 3: planting
+        return UsesClockViews (ReportTemplate (state.captureFrame.reportType)) ? 5
+               : state.captureFrame.reportType == 1                            ? 6
+                                                                               : 0;
     if (((state.captureFrame.active && !state.captureFrame.builder) || state.sunShotBusy || state.sunShotRequested) &&
         state.captureFrame.studyDay)
         return state.captureFrame.shadowStyle == 0 ? 6 : 5;
@@ -751,7 +753,7 @@ void DrawSunStudyHudSection (HudState& state, const DiligentSceneStats& scene)
         DrawSunStudyPointDay (state, study.studyId, study.version);
     if (study.preview)
         ImGui::TextUnformatted ("Coarse preview: complete day, not final grid");
-    viewerhud::DrawCaptureRow (state, kShotSunStudy);
+    viewerhud::DrawCaptureRow (state, kShotSunStudy, true, study.studyId);
     if (state.captureFrame.active && !state.captureFrame.builder) {
         auto& f = state.captureFrame;
         const int chosen = ChosenMode (state);

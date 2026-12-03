@@ -1,5 +1,6 @@
 #include "ArchViz/LayoutReportPage.hpp"
 #include "ArchViz/WeatherReport.hpp"
+#include "ArchViz/SunStudyPreview.hpp"
 #include <windows.h>
 #include <objidl.h>
 #include <gdiplus.h>
@@ -9,6 +10,7 @@
 #include <cmath>
 #include <fstream>
 #include <iomanip>
+#include <numeric>
 #include <sstream>
 #pragma comment(lib, "gdiplus.lib")
 
@@ -130,6 +132,78 @@ bool DrawPlanting (Graphics& g, Drawing& d, const LayoutReportPage& p, float W, 
     return ok;
 }
 
+// Polar charts use station north at the top. Sky values arrive in the weather
+// frame's patch order; the project rotation only applies to the 3D overlay.
+void DrawWeatherFigures (Drawing& d, const WeatherPageFigures& f, float x, float top, float width, float height)
+{
+    const float row = height / 3, radius = (std::min) ((row - 84.f) * .5f, width * .30f);
+    const float cx = x + width * .5f, cy = top + (row - 24.f) * .5f;
+    constexpr ARGB speeds[] = { 0xff4b6ba9, 0xff75b1c8, 0xffe8d063, 0xffec963e, 0xffc9492b };
+    double windMax = 0;
+    for (const auto& bands : f.wind)
+        windMax = (std::max) (windMax, std::accumulate (bands.begin (), bands.end (), 0.));
+    const auto pie = [&] (float y, float r, float angle, float sweep, ARGB colour) {
+        SolidBrush brush (colour);
+        d.g.FillPie (&brush, cx - r, y - r, 2 * r, 2 * r, angle, sweep);
+    };
+    d.Text ("Station wind rose  |  N up", x, top, width, 27, 19, true, true);
+    for (size_t s = 0; s < f.wind.size () && windMax > 0; ++s) {
+        const auto& bands = f.wind[s];
+        double sum = std::accumulate (bands.begin (), bands.end (), 0.);
+        for (int b = 4; b >= 0; --b) {
+            if (bands[b] > 0)
+                pie (cy, radius * float (sum / windMax), float (s) * 22.5f - 100.5f, 21.f, speeds[b]);
+            sum -= bands[b];
+        }
+    }
+    char label[128];
+    std::snprintf (label, sizeof label, "Peak %.0f h  |  Calm %.0f h  |  Missing %.0f h  |  m/s", windMax, f.calmHours,
+                   f.missingWindHours);
+    d.Text (label, x, top + row - 50, width, 23, 15, false, true);
+    constexpr const char* bins[] = { "0.5-2", "2-4", "4-6", "6-10", "10+" };
+    float key = x;
+    for (int b = 0; b < 5; ++b)
+        d.Key (key, top + row - 27, speeds[b], bins[b], width / 5);
+    d.Text ("Diffuse sky exposure  |  N up", x, top + row, width, 28, 19, true, true);
+    if (f.sky && f.sky->size () == 145) {
+        const auto ramp = SunStudyRampStops ("viridis");
+        const double peak = *std::max_element (f.sky->begin (), f.sky->end ());
+        constexpr int sectors[] = { 30, 30, 24, 24, 18, 12, 6, 1 };
+        size_t patch = 0;
+        for (int ring = 0; ring < 8; ++ring) {
+            const float step = 360.f / sectors[ring];
+            for (int s = 0; s < sectors[ring]; ++s, ++patch) {
+                const double fraction = peak > 0 ? (*f.sky)[patch] / peak : 0.;
+                const auto rgb = SunStudyRampColour (ramp, float (.5 + 9 * fraction));
+                pie (cy + row, radius * (90 - 12 * ring) / 90.f, (s - .5f) * step - 90, step, 0xff000000 | (rgb >> 8));
+            }
+        }
+        std::snprintf (label, sizeof label, "Viridis: 0 to %.2f kWh/m2/sr", peak / 1000.);
+        d.Text (label, x, top + 2 * row - 28, width, 24, 16, false, true);
+    }
+    else
+        d.Text ("No valid sky exposure", x, cy + row, width, 24, 16, false, true);
+    d.Text ("Receiver irradiation  |  kWh/m2 per month", x, top + 2 * row, width, 30, 19, true, true);
+    double peak = 0;
+    for (size_t m = 0; m < 12; ++m)
+        if (f.coverage[m] > 0)
+            peak = (std::max) (peak, f.energy[m]);
+    const float bottom = top + height - 29, bar = width / 12;
+    SolidBrush fill (Color (255, 215, 156, 62));
+    constexpr const char* months[] = { "J", "F", "M", "A", "M", "J", "J", "A", "S", "O", "N", "D" };
+    for (size_t m = 0; m < 12; ++m) {
+        const float left = x + m * bar;
+        d.Text (months[m], left, bottom, bar, 23, 16, false, true);
+        if (!(f.coverage[m] > 0) || !std::isfinite (f.energy[m])) {
+            d.Text ("-", left, bottom - 24, bar, 24, 16, false, true);
+            continue;
+        }
+        const float h = peak > 0 ? (row - 100) * float (f.energy[m] / peak) : 0;
+        d.g.FillRectangle (&fill, left + 2, bottom - h, bar - 4, h);
+        std::snprintf (label, sizeof label, "%.0f", f.energy[m]);
+        d.Text (label, left, bottom - h - 22, bar, 22, 14, false, true);
+    }
+}
 } // namespace
 void StoreReportTile (ReportPanel& p, std::vector<uint8_t>& source)
 {
@@ -252,7 +326,10 @@ bool ComposeReportPage (const LayoutReportPage& p, std::vector<uint8_t>& rgba,
                         std::vector<PaperViewportRect>* viewports)
 {
     using namespace Gdiplus;
-    const bool matrix = p.type == ReportTemplate::Analysis;
+    const bool matrix = UsesClockViews (p.type);
+    const bool weather = p.type == ReportTemplate::Weather;
+    if (weather && (!p.weather || p.clocks.size () != 2))
+        return false;
     const bool planting = p.type == ReportTemplate::Planting;
     const unsigned cols = planting ? unsigned (p.panels.size ())
                           : matrix ? unsigned (p.clocks.size ())
@@ -278,7 +355,8 @@ bool ComposeReportPage (const LayoutReportPage& p, std::vector<uint8_t>& rgba,
         const float scale = float (page.width) / 1600, H = page.height / scale, W = 1600;
         g.ScaleTransform (scale, scale);
         Drawing d { g };
-        const float m = 54, gap = 12, left = m + (matrix ? 30 : 0), cw = (W - m - left - (cols - 1) * gap) / cols;
+        const float m = 54, gap = 12, left = m + (matrix ? 30 : 0), charts = weather ? 490.f : 0.f,
+                    cw = (W - m - left - charts - (cols - 1) * gap) / cols;
         d.Text (ReportTitle (p.type), m, 32, 1100, 64, 42, true);
         if (planting) {
             const float footer = H - (p.legendHeight ? p.legendHeight / scale + 12 : 85);
@@ -297,6 +375,11 @@ bool ComposeReportPage (const LayoutReportPage& p, std::vector<uint8_t>& rgba,
             if (p.type == ReportTemplate::Access && !p.subtitle.empty ())
                 d.Text (p.subtitle, m, 132, 1492, 34, 20, true);
             const float header = matrix ? 178 : 220, footer = H - (p.legendHeight ? p.legendHeight / scale + 12 : 85);
+            if (weather) {
+                d.Text (p.weather->station + "  |  " + std::to_string (p.weather->year) + "  |  valid EPW intervals",
+                        W - m - charts, 94, charts, 54, 18, true, true);
+                DrawWeatherFigures (d, *p.weather, W - m - charts + gap, header, charts - gap, footer - header - 8);
+            }
             const float rowH = (footer - header - 25) / rows;
             for (unsigned i = 0; i < p.panels.size (); ++i) {
                 const auto& t = p.panels[i];

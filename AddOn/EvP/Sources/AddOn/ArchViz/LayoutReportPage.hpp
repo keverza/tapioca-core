@@ -1,15 +1,29 @@
 #pragma once
 
 #include <cstdint>
+#include <array>
+#include <memory>
 #include <string>
 #include <vector>
 
 namespace geomsrv::archviz {
 // Planting (#278) is its own page: the Planting tab's kept layers, never the
 // three seasonal days the sun pages trace, so "Capture all 3" leaves it out.
-enum class ReportTemplate { Analysis, Patterns, Access, Planting };
+enum class ReportTemplate { Analysis, Patterns, Access, Planting, Weather };
+inline bool UsesClockViews (ReportTemplate type)
+{
+    return type == ReportTemplate::Analysis || type == ReportTemplate::Weather;
+}
+struct WeatherPageFigures {
+    std::string station;
+    int year = 0;
+    std::array<std::array<double, 5>, 16> wind;
+    std::array<double, 12> energy, coverage;
+    std::shared_ptr<const std::vector<double>> sky;
+    double calmHours = 0, missingWindHours = 0;
+};
 constexpr int kSunReportPages = 3;
-constexpr int kReportPages = 4;
+constexpr int kReportPages = 5;
 constexpr size_t kPlantingMaxTiles = 4;
 struct ReportFormat {
     unsigned width, height;
@@ -22,6 +36,7 @@ inline ReportFormat ReportPageFormat (int preset)
 inline const char* ReportTitle (ReportTemplate t)
 {
     return t == ReportTemplate::Analysis   ? "Shadow Analysis"
+           : t == ReportTemplate::Weather  ? "Sun study + EPW"
            : t == ReportTemplate::Patterns ? "Shadow Patterns"
            : t == ReportTemplate::Planting ? "Planting Suitability"
                                            : "Sunlight Access";
@@ -39,6 +54,7 @@ struct ReportAreaRow {
     double unavailable = 0.0, measured = 0.0;
 };
 struct LayoutReportPage {
+    std::shared_ptr<const WeatherPageFigures> weather;
     ReportTemplate type = ReportTemplate::Analysis;
     int format = 0;
     std::string site;

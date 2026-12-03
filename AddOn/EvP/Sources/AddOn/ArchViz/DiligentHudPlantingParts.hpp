@@ -69,7 +69,8 @@ bool WeatherMapActive (const std::string& studyId);
 void LeaveWeatherMap ();
 void DrawWeatherViewButton (HudState& state, const std::string& studyId, float width);
 void DrawPlantingWeather (HudState& state);
-void DrawClimateFigures (const evp::sunstudy::PlantingClimate& run);
+void DrawClimateFigures (const evp::sunstudy::PlantingClimate& run, std::vector<std::string>& hovered);
+void AttachWeatherPage (HudState& state, const std::string& studyId);
 void PrepareWeatherCharts (planting::ClimateState& climate);
 void DrawWeatherCharts (planting::ClimateState& climate);
 // "Jan".."Dec" for 1-12, "mean of the months" for 0 (the DLI map's month).

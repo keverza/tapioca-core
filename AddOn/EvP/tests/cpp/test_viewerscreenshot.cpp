@@ -77,6 +77,38 @@ TEST (ViewerScreenshot, ExportRestoresEachWorkflowCameraIncludingUnvisitedPages)
     EXPECT_FLOAT_EQ (live.Distance (), 60);
 }
 
+TEST (ViewerScreenshot, CompletedWeatherAddsSixSeasonalViewsToTheSunPageExport)
+{
+    CaptureFrame frame;
+    auto figures = std::make_shared<WeatherPageFigures> ();
+    figures->station = "Fixture";
+    figures->wind[0][2] = 100;
+    figures->sky = std::make_shared<std::vector<double>> (145, 1000.);
+    figures->coverage[0] = 1;
+    figures->energy[0] = 42;
+    frame.weather = figures;
+    frame.BeginPageExport ();
+    for (int i = 1; i < 4; ++i)
+        ASSERT_TRUE (frame.AdvancePageExport ());
+    ASSERT_EQ (frame.reportType, int (ReportTemplate::Weather));
+    ASSERT_EQ (frame.clocks, (std::vector<int> { 540, 900 }));
+    LayoutReportPage page;
+    page.type = ReportTemplate::Weather;
+    page.clocks = frame.clocks;
+    page.panels.resize (6);
+    page.weather = frame.weather;
+    for (int format = 0; format < 4; ++format) {
+        page.format = format;
+        std::vector<uint8_t> pixels;
+        std::vector<PaperViewportRect> tiles;
+        ASSERT_TRUE (ComposeReportPage (page, pixels, &tiles));
+        ASSERT_EQ (tiles.size (), 6u);
+        for (const auto& rect : tiles)
+            EXPECT_GT (rect.h, 0);
+    }
+    EXPECT_FALSE (frame.AdvancePageExport ());
+}
+
 TEST (ViewerScreenshot, ShadedFractionUsesMappedAreaAndTheCorrectStepWord)
 {
     const auto measure = [] (unsigned step) {

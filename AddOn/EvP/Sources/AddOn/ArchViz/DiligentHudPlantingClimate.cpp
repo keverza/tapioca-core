@@ -524,7 +524,7 @@ void WeatherLight (pl::PlantingHud& hud, const pl::ClimateState& climate, const 
                        "too little light that month to compare).");
     FileCheckLine (run);
     LuxSourceLine (run);
-    DrawClimateFigures (run);
+    DrawClimateFigures (run, hud.climateState.hoveredElements);
     ImGui::TextDisabled ("Sky view %.2f (geometry). Estimate: ground taken as unshaded, everything that casts a "
                          "shadow treated as solid.",
                          run.skyView);
@@ -609,28 +609,6 @@ void DrawSunWeather (HudState& state, const DiligentSceneStats& scene)
     StationLines (climate, scene);
     if (scene.sunStudy.drawing && scene.sunStudy.analysisKind == 0 && !scene.sunStudy.studyId.empty ()) {
         WeatherLight (hud, climate, scene.sunStudy.studyId, state.sunRunYear);
-        const auto run = sunstudyhud::CurrentPlantingClimate ();
-        if (run.state == sunstudyhud::PlantingClimate::State::Ready && run.studyId == scene.sunStudy.studyId &&
-            run.year == state.sunRunYear && run.weatherSha256 == climate.data->identity.sha256 &&
-            ImGui::Button ("Layout Builder: Sunlight Access + EPW") &&
-            viewerhud::BeginCaptureFrame (state, kShotSunStudy)) {
-            auto& frame = state.captureFrame;
-            sunstudyhud::HidePlantingDli (true);
-            frame.builder = frame.studyDay = frame.seasonal = true;
-            frame.endMinute = 1080;
-            frame.SelectWorkflow (int (ReportTemplate::Access));
-            double energy = 0;
-            int months = 0;
-            for (size_t m = 0; m < 12; ++m)
-                if (run.coverage[m] > 0 && std::isfinite (run.energyKwh[m])) {
-                    energy += run.energyKwh[m];
-                    ++months;
-                }
-            char text[160];
-            std::snprintf (text, sizeof text, " | %d | %.1f kWh/m2 over valid hours (%d months) | %zu samples",
-                           run.year, energy, months, run.samples);
-            frame.epwSummary = "EPW: " + run.station + text;
-        }
     }
     else
         ImGui::TextWrapped ("Run a sun study above to calculate weather-weighted results on its samples.");
@@ -643,6 +621,20 @@ bool WeatherMapActive (const std::string& studyId)
 {
     const auto map = sunstudyhud::CurrentPlantingDli ();
     return map.shown && map.studyId == studyId;
+}
+
+void AttachWeatherPage (HudState& state, const std::string& studyId)
+{
+    const auto& climate = state.planting.climateState;
+    const auto run = sunstudyhud::CurrentPlantingClimate ();
+    if (!climate.data || run.state != sunstudyhud::PlantingClimate::State::Ready || run.studyId != studyId ||
+        run.year != state.sunRunYear || run.weatherSha256 != climate.data->identity.sha256)
+        return;
+    sunstudyhud::HidePlantingDli (true);
+    state.captureFrame.weather = std::make_shared<WeatherPageFigures> (
+        WeatherPageFigures { run.station, run.year, climate.windBandHours, run.energyKwh, run.coverage, run.skyExposure,
+                             climate.calmHours, climate.windMissingHours });
+    state.captureFrame.SelectWorkflow (int (ReportTemplate::Weather));
 }
 
 void LeaveWeatherMap ()

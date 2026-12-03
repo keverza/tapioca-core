@@ -191,7 +191,7 @@ void DescribeSeason (ReportPanel& panel, const viewerhud::CaptureFrame::Season& 
         std::snprintf (text, sizeof (text), "Measured %02d:%02d - %02d:%02d", a / 60, a % 60, b / 60, b % 60);
         panel.window = text;
     }
-    if (type == ReportTemplate::Analysis) {
+    if (UsesClockViews (type)) {
         panel.metric = step < 0 ? "Not measured" : ShadeMetric (day, step, percent);
         return;
     }
@@ -381,7 +381,9 @@ DiligentViewportTarget& ViewerScreenshot::TargetFor (DiligentViewportTarget& sur
                                          : *f.seasons[f.liveColumn / f.clocks.size ()].payload;
                 const bool switched = scene.ShownSunStudyId () != p.studyId;
                 f.liveStep = scene.RestoreAnalysisPayload (device, context, p)
-                                 ? (f.reportType == 0 ? ClockStep (p, f.clocks[f.liveColumn % f.clocks.size ()]) : 0)
+                                 ? (UsesClockViews (ReportTemplate (f.reportType))
+                                        ? ClockStep (p, f.clocks[f.liveColumn % f.clocks.size ()])
+                                        : 0)
                                  : -1;
                 const int previous = f.shadowStep;
                 f.shadowStep = (std::max) (0, f.liveStep);
@@ -390,7 +392,7 @@ DiligentViewportTarget& ViewerScreenshot::TargetFor (DiligentViewportTarget& sur
                     scene.ResetTemporalAntiAliasingHistory ();
             }
         }
-        else if (f.paperCache->page.pending && f.reportType == int (ReportTemplate::Analysis) &&
+        else if (f.paperCache->page.pending && UsesClockViews (ReportTemplate (f.reportType)) &&
                  !f.panelSteps.empty ()) {
             f.liveColumn = (f.liveColumn + 1) % f.panelSteps.size ();
             f.shadowStep = (std::max) (0, f.panelSteps[f.liveColumn]);
@@ -437,8 +439,8 @@ DiligentViewportTarget& ViewerScreenshot::TargetFor (DiligentViewportTarget& sur
         report_ = {};
         report_.format = frame.pageFormat;
         report_.type = ReportTemplate (frame.reportType);
-        if (report_.type == ReportTemplate::Access)
-            report_.subtitle = frame.epwSummary;
+        if (report_.type == ReportTemplate::Weather)
+            report_.weather = frame.weather;
         report_.clocks = frame.clocks;
         report_.tileAspect = frame.tileAspect;
         if (report_.type == ReportTemplate::Planting) {
@@ -617,7 +619,7 @@ bool ViewerScreenshot::Finish (Diligent::IDeviceContext* context, DiligentScene&
             float (panelIndex_ + (!waitingDay_ ? float (frames_) / kViewerScreenshotSettleFrames : 0)) / float (total);
         if (f.exportPage >= 0) {
             f.progressText = std::string (ReportTitle (report_.type)) + " | " + f.progressText;
-            f.progress = (f.exportPage + f.progress) / 3;
+            f.progress = (f.exportPage + f.progress) / f.SunPageCount ();
         }
         if (frames_ % 6 == 0 && progressSurface_) {
             Diligent::ITextureView *rtv = nullptr, *dsv = nullptr;
@@ -719,7 +721,7 @@ bool ViewerScreenshot::Finish (Diligent::IDeviceContext* context, DiligentScene&
                 DescribeSeason (panel, frame.seasons[rowIndex], report_.type, step, percent);
             else
                 panel.metric = "No data";
-            if (report_.type == ReportTemplate::Analysis) {
+            if (UsesClockViews (report_.type)) {
                 if (column && percent >= 0 && previousShaded_ >= 0) {
                     char delta[32];
                     std::snprintf (delta, sizeof (delta), " (%+.1f pp)", percent - previousShaded_);
@@ -729,7 +731,7 @@ bool ViewerScreenshot::Finish (Diligent::IDeviceContext* context, DiligentScene&
             }
             panel.width = width;
             panel.height = viewHeight;
-            if (report_.type != ReportTemplate::Analysis || step >= 0)
+            if (!UsesClockViews (report_.type) || step >= 0)
                 StoreReportTile (panel, image);
             report_.panels.push_back (std::move (panel));
             if (ok && ++panelIndex_ < total) {
@@ -850,7 +852,8 @@ bool ViewerScreenshot::Finish (Diligent::IDeviceContext* context, DiligentScene&
                 f.active = false;
             }
             else {
-                state.sunShotResult = "Saved 3 layouts: " + Utf8 (exportFolder_);
+                state.sunShotResult =
+                    "Saved " + std::to_string (f.SunPageCount ()) + " layouts: " + Utf8 (exportFolder_);
             }
         }
         else if (ok) {

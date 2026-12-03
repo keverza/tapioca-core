@@ -185,7 +185,7 @@ void DrawWeatherCharts (planting::ClimateState& climate)
     ImGui::TreePop ();
 }
 
-void DrawClimateFigures (const evp::sunstudy::PlantingClimate& run)
+void DrawClimateFigures (const evp::sunstudy::PlantingClimate& run, std::vector<std::string>& hovered)
 {
     if (ImGui::TreeNode ("Layer irradiation and exterior illuminance")) {
         ImGui::Text ("%s, %d | monthly area means | EPW %s", run.station.c_str (), run.year,
@@ -254,7 +254,10 @@ void DrawClimateFigures (const evp::sunstudy::PlantingClimate& run)
     if (run.elements && ImGui::TreeNode ("Per-element monthly figures")) {
         ImGui::TextWrapped ("Area-weighted over the sampled part of each host element; a dash means unavailable.");
         for (const auto& [guid, row] : *run.elements) {
-            if (!ImGui::TreeNode (guid.c_str ()))
+            const bool open = ImGui::TreeNodeEx (guid.c_str (), ImGuiTreeNodeFlags_SpanAvailWidth);
+            if (ImGui::IsItemHovered ())
+                hovered.assign (1, guid);
+            if (!open)
                 continue;
             if (ImGui::BeginTable ("##elementclimate", 4)) {
                 for (const char* title : { "Month", "kWh/m2", "Lux-hours", "No stress h" })
@@ -269,6 +272,8 @@ void DrawClimateFigures (const evp::sunstudy::PlantingClimate& run)
                     Figure (row.comfortableHours[m]);
                 }
                 ImGui::EndTable ();
+                if (ImGui::IsItemHovered ())
+                    hovered.assign (1, guid);
             }
             ImGui::TreePop ();
         }

@@ -62,7 +62,7 @@ struct CaptureFrame {
     size_t navigationTile = 0;
     std::shared_ptr<Camera> pageCameras[kReportPages];
     int formats[kReportPages] = {};
-    float aspects[kReportPages] = { 1.5f, 1.5f, 1.5f, 1.5f };
+    float aspects[kReportPages] = { 1.5f, 1.5f, 1.5f, 1.5f, 1.5f };
     // The planting page (#278), set by the Planting tab when it opens the
     // builder: the page's text, table and one panel per layer, and each layer's
     // display, shown in turn for its tile. A builder opened from the Sun tab
@@ -83,10 +83,14 @@ struct CaptureFrame {
         exportPage = 0;
         SelectWorkflow (exportPage);
     }
+    int SunPageCount () const
+    {
+        return kSunReportPages + int (bool (weather));
+    }
     bool AdvancePageExport ()
     {
-        if (++exportPage < kSunReportPages) {
-            SelectWorkflow (exportPage);
+        if (++exportPage < SunPageCount ()) {
+            SelectWorkflow (exportPage == kSunReportPages ? int (ReportTemplate::Weather) : exportPage);
             return true;
         }
         exportPage = -1;
@@ -105,6 +109,8 @@ struct CaptureFrame {
             for (int i = 0; i <= divisions; ++i)
                 clocks.push_back (ClockAtDivision (i));
         }
+        else if (page == int (ReportTemplate::Weather))
+            clocks = { 540, 900 };
         else
             clocks.push_back (720);
         panelSteps.assign (clocks.size (), -1);
@@ -126,7 +132,7 @@ struct CaptureFrame {
     int month = 1, day = 1;
     uint64_t requestedRun = 0;
     std::string pinnedStudy;
-    std::string epwSummary;
+    std::shared_ptr<const WeatherPageFigures> weather;
     uint64_t pinnedVersion = 0;
     ScreenshotRect rect;
     ScreenshotSize view;
@@ -158,7 +164,7 @@ bool DrawCaptureFrame (HudState& state, const CaptureDock& dock, ScreenshotSize 
                        const SunStudyOverlayStatus* shown = nullptr);
 // Screenshot and Layout Builder. `builder` false is the Planting tab's row
 // (#278): its Layout Builder opens on the planting page (OpenPlantingBuilder).
-void DrawCaptureRow (HudState& state, int kind, bool builder = true);
+void DrawCaptureRow (HudState& state, int kind, bool builder = true, const std::string& studyId = {});
 
 } // namespace viewerhud
 } // namespace geomsrv::archviz

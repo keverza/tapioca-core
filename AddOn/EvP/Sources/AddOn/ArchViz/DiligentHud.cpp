@@ -202,6 +202,7 @@ void DiligentHud::Draw (Diligent::IDeviceContext* context, uint32_t width, uint3
                         const DiligentSceneStats& scene, const ProjectedDrawList& annotations, const float viewProj[16],
                         HudState& state, bool showControls)
 {
+    state.planting.climateState.hoveredElements.clear ();
     if (context == nullptr || !impl_->ready || width == 0 || height == 0)
         return;
     std::lock_guard<std::mutex> lock (ImGuiContextMutex ());

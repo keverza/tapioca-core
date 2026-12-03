@@ -128,7 +128,10 @@ void ApplyAnalysisView (DiligentScene& scene, HudState& state)
     static const std::vector<std::string> kNone;
     const int tab = state.analysisFocus.tab;
     const bool visibilityTab = tab == analysistabs::kSurfaceVisibilityTab || tab == analysistabs::kPointVisibilityTab;
-    scene.SetAnalysisHighlight (tab == analysistabs::kSurfaceVisibilityTab ? state.visibilityTo : kNone,
+    scene.SetAnalysisHighlight (tab == analysistabs::kSurfaceVisibilityTab ? state.visibilityTo
+                                : tab == analysistabs::kSunTab && !state.captureFrame.builder
+                                    ? state.planting.climateState.hoveredElements
+                                    : kNone,
                                 visibilityTab ? state.visibilityFrom : kNone);
 }
 

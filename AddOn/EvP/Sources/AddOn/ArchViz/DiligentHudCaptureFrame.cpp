@@ -1,6 +1,7 @@
 #include "ArchViz/DiligentHudCaptureFrame.hpp"
 
 #include "ArchViz/DiligentHud.hpp"
+#include "ArchViz/DiligentHudPlantingParts.hpp"
 #include "ArchViz/LayoutReportPage.hpp"
 #include "ArchViz/SunStudyColourControls.hpp"
 #include "ArchViz/HudShell.hpp"
@@ -374,7 +375,7 @@ bool DrawCaptureFrame (HudState& state, const CaptureDock& dock, ScreenshotSize 
             for (const auto& tile : frame.paperTiles) {
                 ImVec2 tl { a.x + tile.x * (b.x - a.x), a.y + tile.y * (b.y - a.y) };
                 ImVec2 br { tl.x + tile.w * (b.x - a.x), tl.y + tile.h * (b.y - a.y) };
-                const uintptr_t image = (frame.measuredDraft || frame.reportType == int (ReportTemplate::Analysis)) &&
+                const uintptr_t image = (frame.measuredDraft || UsesClockViews (ReportTemplate (frame.reportType))) &&
                                                 !frame.clockImages.empty ()
                                             ? frame.clockImages[tileIndex % frame.clockImages.size ()]
                                             : frame.liveImage;
@@ -448,6 +449,14 @@ bool DrawCaptureFrame (HudState& state, const CaptureDock& dock, ScreenshotSize 
                         workflow != frame.reportType)
                         frame.SelectWorkflow (workflow);
                 ImGui::EndDisabled ();
+                ImGui::BeginDisabled (!frame.weather);
+                if (ImGui::Selectable (ReportTitle (ReportTemplate::Weather),
+                                       frame.reportType == int (ReportTemplate::Weather)) &&
+                    frame.reportType != int (ReportTemplate::Weather))
+                    frame.SelectWorkflow (int (ReportTemplate::Weather));
+                ImGui::EndDisabled ();
+                hudshell::ItemTip (
+                    "Complete an EPW run for this sun study to include its station and receiver figures.");
                 ImGui::BeginDisabled (!plantingBuilder);
                 ImGui::Selectable (ReportTitle (ReportTemplate::Planting), plantingBuilder);
                 ImGui::EndDisabled ();
@@ -464,7 +473,7 @@ bool DrawCaptureFrame (HudState& state, const CaptureDock& dock, ScreenshotSize 
         }
         if (frame.builder) {
             const char* papers[] = { "A4 landscape", "A4 portrait", "A3 landscape", "A3 portrait" };
-            if (frame.reportType == int (ReportTemplate::Analysis))
+            if (UsesClockViews (ReportTemplate (frame.reportType)))
                 frame.paperDirty |= DrawShadowPalette (
                     "single", { { &state.sunSingleLitRgba, kSingleShadowLitRgba, "Sunlit", "Sunlit at the tile clock" },
                                 { &state.sunSingleShadowedRgba, kSingleShadowShadowedRgba, "Shaded",
@@ -486,7 +495,7 @@ bool DrawCaptureFrame (HudState& state, const CaptureDock& dock, ScreenshotSize 
             const auto previousClocks = frame.clocks;
             if (frame.reportType == 0)
                 ShadowClockRange (frame, dpiScale);
-            else
+            else if (frame.reportType != int (ReportTemplate::Weather))
                 frame.clocks = { 720 };
             frame.paperDirty |= frame.clocks != previousClocks;
             const auto previousSteps = frame.panelSteps;
@@ -505,8 +514,10 @@ bool DrawCaptureFrame (HudState& state, const CaptureDock& dock, ScreenshotSize 
             if (frame.reportType == int (ReportTemplate::Planting))
                 ImGui::Text ("%u x %u px   |   150 dpi", page.width, page.height);
             else
-                ImGui::Text ("Page %d / 3   |   %u x %u px   |   150 dpi", frame.reportType + 1, page.width,
-                             page.height);
+                ImGui::Text ("Page %d / %d   |   %u x %u px   |   150 dpi",
+                             frame.reportType == int (ReportTemplate::Weather) ? frame.SunPageCount ()
+                                                                               : frame.reportType + 1,
+                             frame.SunPageCount (), page.width, page.height);
             ImGui::SliderFloat ("Tile W:H", &frame.tileAspect, .4f, 3.f, "%.2f");
             if (ImGui::Button (frame.editCamera ? "Finish camera edit" : "Edit shared camera")) {
                 frame.editCamera = !frame.editCamera;
@@ -524,7 +535,7 @@ bool DrawCaptureFrame (HudState& state, const CaptureDock& dock, ScreenshotSize 
                 state.sunShotPreset = frame.preset;
                 state.sunShotRequested = true;
             }
-            if (state.sunShotFailed || state.sunShotResult.starts_with ("Saved 3 layouts:") ||
+            if (state.sunShotFailed || state.sunShotResult.starts_with ("Saved ") ||
                 (frame.PlantingBuilder () && !state.sunShotResult.empty ()))
                 ImGui::TextWrapped ("%s", state.sunShotResult.c_str ());
         }
@@ -556,7 +567,7 @@ bool DrawCaptureFrame (HudState& state, const CaptureDock& dock, ScreenshotSize 
         ImGui::BeginDisabled (ShotPending (state) || !crop.Width () || !crop.Height ());
         // The planting page is one page: Capture saves it alone (#278).
         const bool exportAll = frame.builder && frame.reportType != int (ReportTemplate::Planting);
-        if (ImGui::Button (exportAll ? "Capture all 3" : "Capture")) {
+        if (ImGui::Button (exportAll ? (frame.weather ? "Capture all 4" : "Capture all 3") : "Capture")) {
             if (exportAll)
                 frame.BeginPageExport ();
             frame.previewOnly = false;
@@ -588,7 +599,7 @@ bool DrawCaptureFrame (HudState& state, const CaptureDock& dock, ScreenshotSize 
     return ownsMouse || (frame.builder && (!cameraTile || frame.resizingTile));
 }
 
-void DrawCaptureRow (HudState& state, int kind, bool builder)
+void DrawCaptureRow (HudState& state, int kind, bool builder, const std::string& studyId)
 {
     float w =
         kind == kShotSunStudy ? (ImGui::GetContentRegionAvail ().x - ImGui::GetStyle ().ItemSpacing.x) * .5f : -1.f;
@@ -613,6 +624,7 @@ void DrawCaptureRow (HudState& state, int kind, bool builder)
         f.builder = f.studyDay = f.seasonal = true;
         f.shadowStyle = 1;
         f.endMinute = 1080;
+        plantinghud::AttachWeatherPage (state, studyId);
     }
     DrawResult (state, kind);
 }
