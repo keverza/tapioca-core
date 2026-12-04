@@ -188,6 +188,9 @@ TEST (SunStudyClimateRun, StandingComfortAtFacadeUsesTheUpperHemisphereAndKeepsM
     interval.hours = 0.5;
     auto request = Request ({ interval, interval });
     request.comfortWeather = { { 22, 50, 1, 360 }, { 22, 50, 1, std::nan ("") } };
+    request.comfortAreas = { 1, 3, 5 };
+    request.noonIntervals[1] = 0;
+    request.noonIntervals[2] = 1;
     request.positions[1] = -1; // wall sample directly under the overhang
     ClimateRunResult result;
     std::string error;
@@ -198,6 +201,13 @@ TEST (SunStudyClimateRun, StandingComfortAtFacadeUsesTheUpperHemisphereAndKeepsM
     EXPECT_DOUBLE_EQ (result.comfort[2].validHours[0], 0);
     EXPECT_GT (result.comfort[1].mrtSum[0], result.comfort[0].mrtSum[0]);
     EXPECT_GT (result.comfort[1].utciSum[0], result.comfort[0].utciSum[0]);
+    ASSERT_EQ (result.noonUtci[1].size (), 3u);
+    EXPECT_TRUE (result.noonUtci[0].empty ());
+    EXPECT_TRUE (std::isnan (result.noonUtci[1][2]));
+    EXPECT_TRUE (std::isnan (result.noonUtci[2][0]));
+    EXPECT_NEAR (result.scenarioMeans[0], (result.noonUtci[1][0] + 3 * result.noonUtci[1][1]) / 4, 1e-10);
+    EXPECT_LT (result.scenarioMeans[1], result.scenarioMeans[0]);
+    EXPECT_LT (result.scenarioMeans[3], result.scenarioMeans[2]);
 }
 
 TEST (SunStudyClimateRun, WeatherRecordsLandOnTheProjectClock)

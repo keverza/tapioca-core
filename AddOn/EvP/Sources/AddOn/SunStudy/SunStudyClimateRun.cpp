@@ -105,6 +105,7 @@ bool RunClimate (const ITraversal& traversal, const ClimateRunRequest& request, 
             tiltedViews.push_back (StandingView (patches, &open[k * patches.size ()]));
     }
     std::vector<uint8_t> beam;
+    double scenarioWeight = 0;
     for (size_t k = 0; k < total; ++k) {
         if (cancelled && cancelled ()) {
             error = "Cancelled";
@@ -123,13 +124,35 @@ bool RunClimate (const ITraversal& traversal, const ClimateRunRequest& request, 
         }
         if (!request.comfortWeather.empty ()) {
             ComfortInterval comfort (request.comfortWeather[k], interval);
+            auto sheltered = request.comfortWeather[k];
+            sheltered.wind10m = .5;
+            ComfortInterval noWind (sheltered, interval);
+            std::vector<double>* snapshot = nullptr;
+            for (size_t date = 0; date < request.noonIntervals.size (); ++date)
+                if (request.noonIntervals[date] == k) {
+                    snapshot = &out.noonUtci[date];
+                    snapshot->assign (count, kNaN);
+                }
             double weighted = 0, area = 0;
             const auto add = [&] (size_t s, ComfortView view, bool lit) {
                 const double value = comfort.Add (view, lit, out.comfort[index[s]]);
+                if (snapshot)
+                    (*snapshot)[index[s]] = value;
                 if (!request.comfortAreas.empty () && std::isfinite (value)) {
                     const double a = request.comfortAreas[index[s]];
+                    if (!(a > 0) || !std::isfinite (a))
+                        return;
                     weighted += a * value;
                     area += a;
+                    const double weight = a * interval.hours;
+                    const double shade = comfort.RadiantTemperature (view, false);
+                    const double baseline = lit ? comfort.RadiantTemperature (view, true) : shade;
+                    bool limited;
+                    out.scenarioMeans[0] += weight * value;
+                    out.scenarioMeans[1] += weight * comfort.Utci (shade, limited);
+                    out.scenarioMeans[2] += weight * noWind.Utci (baseline, limited);
+                    out.scenarioMeans[3] += weight * noWind.Utci (shade, limited);
+                    scenarioWeight += weight;
                 }
             };
             for (const auto& [s, view] : views)
@@ -148,6 +171,8 @@ bool RunClimate (const ITraversal& traversal, const ClimateRunRequest& request, 
             progress (k + 1, total);
     }
 
+    for (double& value : out.scenarioMeans)
+        value = scenarioWeight > 0 ? value / scenarioWeight : kNaN;
     rust::ClimateTotals totals;
     std::vector<rust::Monthly> dli;
     if (!run->Read (totals, error) || !run->DailyLightIntegral (request.par, dli, error))

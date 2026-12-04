@@ -2,6 +2,7 @@
 #include "ArchViz/DiligentHudCaptureFrame.hpp"
 #include "ArchViz/LayoutPageCamera.hpp"
 #include "ArchViz/WeatherReport.hpp"
+#include "ArchViz/WindSolverAvailability.hpp"
 #include "SunStudy/SunStudyWeather.hpp"
 #include "ArchViz/HudShell.hpp"
 #include "ArchViz/DiligentScene.hpp"
@@ -25,7 +26,7 @@ using namespace geomsrv::archviz;
 using namespace geomsrv::archviz::viewerhud;
 using hudshell::DockEdge;
 
-TEST (ViewerScreenshot, CompletedWeatherReportPublishesCsvAndPngTogether)
+TEST (ViewerScreenshot, OptionalWeatherCsvQuotesStationAndLeavesMissingMonthsBlank)
 {
     evp::sunstudy::PlantingClimate run;
     run.station = "City, \"Airport\"";
@@ -34,20 +35,28 @@ TEST (ViewerScreenshot, CompletedWeatherReportPublishesCsvAndPngTogether)
     run.year = 2026;
     run.coverage[0] = 1;
     run.energyKwh[0] = 42.375;
-    const auto folder = WriteWeatherReport (run, std::filesystem::temp_directory_path ());
-    std::ifstream csv (folder / "Monthly climate.csv", std::ios::binary);
+    CaptureFrame frame;
+    EXPECT_FALSE (frame.exportWeatherCsv);
+    const auto path = std::filesystem::temp_directory_path () / "Tapioca-monthly-layout-test.csv";
+    WriteWeatherCsv (run, path);
+    std::ifstream csv (path, std::ios::binary);
     const std::string rows ((std::istreambuf_iterator<char> (csv)), {});
     EXPECT_NE (rows.find ("\"City, \"\"Airport\"\"\""), std::string::npos);
     EXPECT_NE (rows.find (",Jan,42.375,"), std::string::npos);
     EXPECT_NE (rows.find (",Feb,,"), std::string::npos);
     EXPECT_EQ (std::count (rows.begin (), rows.end (), '\n'), 13);
-    std::ifstream image (folder / "Monthly irradiation.png", std::ios::binary);
-    char magic[8] {};
-    image.read (magic, 8);
-    EXPECT_EQ (std::string (magic, 8), std::string ("\x89PNG\r\n\x1a\n", 8));
     csv.close ();
-    image.close ();
-    std::filesystem::remove_all (folder);
+    std::filesystem::remove (path);
+}
+
+TEST (ViewerScreenshot, OptionalWindSolverIsLazyAndMissingExecutableIsRecoverable)
+{
+    WindSolverAvailability solver;
+    EXPECT_EQ (solver.Status (), WindSolverAvailability::State::Unchecked);
+    solver.Start (L"X:\\Tapioca-nonexistent\\wsl.exe", L"wsl.exe");
+    EXPECT_EQ (solver.Status (), WindSolverAvailability::State::Unavailable);
+    solver.Start (L"X:\\Tapioca-nonexistent\\wsl.exe", L"wsl.exe");
+    EXPECT_EQ (solver.Status (), WindSolverAvailability::State::Unavailable);
 }
 
 TEST (ViewerScreenshot, ExportRestoresEachWorkflowCameraIncludingUnvisitedPages)
@@ -78,7 +87,7 @@ TEST (ViewerScreenshot, ExportRestoresEachWorkflowCameraIncludingUnvisitedPages)
     EXPECT_FLOAT_EQ (live.Distance (), 60);
 }
 
-TEST (ViewerScreenshot, CompletedWeatherAddsSixSeasonalViewsToTheSunPageExport)
+TEST (ViewerScreenshot, WeatherSheetUsesSharedMapCameraWithoutSeasonalCaptures)
 {
     CaptureFrame frame;
     auto figures = std::make_shared<WeatherPageFigures> ();
@@ -93,10 +102,10 @@ TEST (ViewerScreenshot, CompletedWeatherAddsSixSeasonalViewsToTheSunPageExport)
     data->areas = { 1 };
     data->skyView = { .75 };
     data->pixels.assign (data->width * data->height, 0);
-    data->energy.resize (1);
-    data->energy.front ().fill (42);
+    auto monthly = std::make_shared<std::vector<std::array<double, 12>>> (1);
+    monthly->front ().fill (42);
     run->paper = data;
-    run->sampleDli = run->sampleDaylightKlx = std::make_shared<const decltype (data->energy)> (data->energy);
+    run->sampleDli = run->sampleDaylightKlx = monthly;
     figures->file = file;
     figures->result = run;
     frame.weather = figures;
@@ -104,11 +113,10 @@ TEST (ViewerScreenshot, CompletedWeatherAddsSixSeasonalViewsToTheSunPageExport)
     for (int i = 1; i < 4; ++i)
         ASSERT_TRUE (frame.AdvancePageExport ());
     ASSERT_EQ (frame.reportType, int (ReportTemplate::Weather));
-    ASSERT_EQ (frame.clocks, (std::vector<int> { 540, 900 }));
+    ASSERT_TRUE (frame.clocks.empty ());
     LayoutReportPage page;
     page.type = ReportTemplate::Weather;
     page.clocks = frame.clocks;
-    page.panels.resize (6);
     page.weather = frame.weather;
     for (int format = 0; format < 4; ++format) {
         page.format = format;
@@ -120,10 +128,13 @@ TEST (ViewerScreenshot, CompletedWeatherAddsSixSeasonalViewsToTheSunPageExport)
         const size_t colour = 4 * (size_t (223 * 1754 / 1600) * 1754 + size_t (1050 * 1754 / 1600));
         EXPECT_GT (pixels[colour], 220);
         EXPECT_LT (pixels[colour + 2], 100);
-        ASSERT_EQ (tiles.size (), 6u);
-        for (const auto& rect : tiles)
-            EXPECT_GT (rect.h, 0);
+        EXPECT_TRUE (tiles.empty ());
     }
+    figures->mapPixels = std::make_shared<const std::vector<int>> (data->pixels.size (), -1);
+    std::vector<uint8_t> edited;
+    ASSERT_TRUE (ComposeReportPage (page, edited));
+    const size_t colour = 4 * (size_t (223 * 1754 / 1600) * 1754 + size_t (1050 * 1754 / 1600));
+    EXPECT_GT (edited[colour + 2], 220);
     EXPECT_FALSE (frame.AdvancePageExport ());
 }
 

@@ -2,17 +2,18 @@
 
 #include "SunStudy/SunStudyClimateElements.hpp"
 #include <memory>
+#include <functional>
 
 namespace evp::sunstudy {
 struct ClimatePaperData {
     static constexpr int width = 260, height = 150;
     std::vector<int> pixels; // sample index, -1 background, -2 unmeasured geometry
-    std::vector<rust::Monthly> energy;
+    std::function<std::vector<int> (double bearing, double tilt, double zoom)> project;
     std::vector<double> skyView, areas;
+    std::array<std::vector<double>, 4> noonUtci;
+    std::array<double, 4> scenarioMeans;
     std::array<double, 372> dailyUtci; // month x 31 days; NaN for no estimate
     double diffuseFraction = 0;
-    double horizontalArea = 0;
-    std::array<double, 4> orientationArea {};
     rust::Monthly validHours {}, missingHours {};
 };
 struct PlantingClimate {
@@ -30,7 +31,6 @@ struct PlantingClimate {
     std::string station;
     double skyRotation = 0;
     std::shared_ptr<const std::vector<double>> skyExposure;
-    std::string reportFolder, reportError;
     double sunMeanDegrees = 0.0, sunMaxDegrees = 0.0; // the host check
     size_t samples = 0;
     std::array<double, 12> dli {};       // mol/m2/day, area-weighted mean; NaN without weather

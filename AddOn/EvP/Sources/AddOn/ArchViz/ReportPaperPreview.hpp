@@ -74,6 +74,16 @@ inline void UpdateReportPaper (Diligent::IRenderDevice* device, CaptureFrame& f,
         f.paperCache = std::make_shared<ReportPaperPreview> ();
     auto& cache = *f.paperCache;
     auto& p = cache.page;
+    if (f.paperDirty && f.reportType == int (ReportTemplate::Weather)) {
+        f.clockImages.clear ();
+        cache.clockTextures.clear ();
+        cache.tilesToRefresh = 0;
+        p = {};
+        p.type = ReportTemplate::Weather;
+        p.weather = f.weather;
+        cache.composedAspect = -1;
+        f.paperDirty = false;
+    }
     if (f.paperDirty && f.reportType == int (ReportTemplate::Planting)) {
         // #278: the Planting tab's page, a live tile per layer from the start.
         f.clockImages.assign (f.plantingPayloads.size (), 0);
@@ -92,17 +102,12 @@ inline void UpdateReportPaper (Diligent::IRenderDevice* device, CaptureFrame& f,
     }
     if (f.paperDirty) {
         f.clockImages.assign (f.panelSteps.size () * (f.measuredDraft ? 3 : 1), 0);
-        // The current study cannot stand in for all three dated EPW rows.
-        if (f.reportType == int (ReportTemplate::Weather) && !f.measuredDraft)
-            f.clockImages.clear ();
         cache.clockTextures.clear ();
         cache.clockTextures.resize (f.clockImages.size ());
         cache.tilesToRefresh = f.clockImages.size ();
         f.liveColumn = 0;
         p = {};
         p.type = ReportTemplate (f.reportType);
-        if (p.type == ReportTemplate::Weather)
-            p.weather = f.weather;
         p.format = f.pageFormat;
         p.pending = true;
         p.clocks = f.clocks;
@@ -114,8 +119,6 @@ inline void UpdateReportPaper (Diligent::IRenderDevice* device, CaptureFrame& f,
                 t.season = !row ? "Equinox" : row == 1 ? "Summer solstice" : "Winter solstice";
                 t.metric = UsesClockViews (p.type) && c < f.panelSteps.size () && f.panelSteps[c] < 0 ? "Not measured"
                                                                                                       : "Current study";
-                if (p.weather && !f.measuredDraft)
-                    t.metric = "Render preview for this date";
                 p.panels.push_back (std::move (t));
             }
         if (legend)

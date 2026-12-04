@@ -17,10 +17,8 @@
 #include "SunStudy/SunStudyClimateRun.hpp"
 #include "SunStudy/SunStudyStore.hpp"
 #include "SunStudy/SunStudyThreadPolicy.hpp"
-#include "ArchViz/WeatherReport.hpp"
 #include "Geometry/QueryEngine.hpp"
 #include "SunStudy/SunStudyReading.hpp"
-#include "ArchViz/PlantingFiles.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -81,17 +79,19 @@ void Publish (const Want& want, const std::function<void (PlantingClimate&)>& ed
 
 // One oblique orthographic view of the captured geometry. All monthly maps
 // reuse these exact intersections; only the measured quantity changes.
-void PaperGeometry (const ss::StudyRecord& record, ss::ClimatePaperData& paper)
+std::vector<int> PaperGeometry (const ss::StudyRecord& record, double bearing, double tilt, double zoom)
 {
     const auto scene = QueryIndexCache::Get ().For (record.snapshot);
     if (!scene || record.positions.empty ())
-        return;
-    constexpr double tilt = .45;
-    double left = record.positions[0], right = left, low = record.positions[1] + tilt * record.positions[2], high = low;
+        return {};
+    constexpr int width = ss::ClimatePaperData::width, height = ss::ClimatePaperData::height;
+    const double c = std::cos (bearing), s = std::sin (bearing);
+    double left = INFINITY, right = -INFINITY, low = INFINITY, high = -INFINITY;
     for (size_t i = 0; i < record.positions.size (); i += 3) {
-        left = std::min (left, record.positions[i]);
-        right = std::max (right, record.positions[i]);
-        const double v = record.positions[i + 1] + tilt * record.positions[i + 2];
+        const double u = c * record.positions[i] + s * record.positions[i + 1];
+        left = std::min (left, u);
+        right = std::max (right, u);
+        const double v = -s * record.positions[i] + c * record.positions[i + 1] + tilt * record.positions[i + 2];
         low = std::min (low, v);
         high = std::max (high, v);
     }
@@ -99,14 +99,16 @@ void PaperGeometry (const ss::StudyRecord& record, ss::ClimatePaperData& paper)
     for (const auto& mesh : record.snapshot->meshes)
         z = std::max (z, mesh.bounds.mx[2]);
     z += 1;
-    const double pitch = 1.08 * std::max ((right - left + record.gridSpacing) / paper.width,
-                                          (high - low + record.gridSpacing) / paper.height);
-    const double dir[] = { 0, tilt, -1 };
-    paper.pixels.assign (paper.width * paper.height, -1);
-    for (int y = 0; y < paper.height && !gCancel.load (); ++y)
-        for (int x = 0; x < paper.width; ++x) {
-            const double origin[] = { .5 * (right + left) + (x + .5 - .5 * paper.width) * pitch,
-                                      .5 * (high + low) + (.5 * paper.height - y - .5) * pitch - tilt * z, z };
+    const double pitch =
+        1.08 / zoom *
+        std::max ((right - left + record.gridSpacing) / width, (high - low + record.gridSpacing) / height);
+    const double dir[] = { -s * tilt, c * tilt, -1 };
+    std::vector<int> pixels (width * height, -1);
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x) {
+            const double u = .5 * (right + left) + (x + .5 - .5 * width) * pitch;
+            const double v = .5 * (high + low) + (.5 * height - y - .5) * pitch - tilt * z;
+            const double origin[] = { c * u - s * v, s * u + c * v, z };
             const auto hit = scene->Raycast (origin, dir, 0);
             if (!hit.hit)
                 continue;
@@ -116,8 +118,9 @@ void PaperGeometry (const ss::StudyRecord& record, ss::ClimatePaperData& paper)
             std::string error;
             const bool ok = ss::SunStudyStore::Get ().ReadAt (record.id, record.snapshotId, hit.tri, hit.meshIndex,
                                                               hit.point, reading, role, ceiling, error);
-            paper.pixels[y * paper.width + x] = ok && reading.measured && !reading.nearest ? int (reading.sample) : -2;
+            pixels[y * width + x] = ok && reading.measured && !reading.nearest ? int (reading.sample) : -2;
         }
+    return pixels;
 }
 
 void Run (const Want& want)
@@ -207,6 +210,11 @@ void Run (const Want& want)
     request.intervals.reserve (kept.size ());
     for (size_t i = 0; i < kept.size (); ++i) {
         const ss::WeatherRecord& r = weather.records[kept[i]];
+        constexpr int months[] = { 3, 6, 9, 12 }, days[] = { 20, 21, 22, 21 };
+        if (r.hour == 12 && (r.minute == 0 || r.minute == 60 || weather.IntervalHours () == 1))
+            for (size_t date = 0; date < 4; ++date)
+                if (r.month == months[date] && r.day == days[date])
+                    request.noonIntervals[date] = i;
         const auto& instant = sun.instants[i];
         ss::rust::ClimateInterval interval;
         interval.sun = sun.host[i];
@@ -309,29 +317,20 @@ void Run (const Want& want)
     }
     auto sampleDli = std::make_shared<const std::vector<ss::rust::Monthly>> (std::move (result.dli));
     auto paper = std::make_shared<ss::ClimatePaperData> ();
+    paper->noonUtci = std::move (result.noonUtci);
+    paper->scenarioMeans = result.scenarioMeans;
     paper->validHours = result.report.validHours;
     paper->missingHours = result.report.missingHours;
     paper->areas = site.areas;
     paper->skyView = std::move (result.skyView);
-    paper->energy = std::move (totals);
     double diffuse = 0, incoming = 0;
     for (size_t s = 0; s < site.areas.size (); ++s) {
         const double a = site.areas[s];
-        const double* n = &record->normals[3 * s];
-        if (std::abs (n[2]) > .7071)
-            paper->horizontalArea += a;
-        else {
-            double az = std::atan2 (n[0], n[1]) + sun.rotation;
-            int sector = int (std::floor (az / (.5 * 3.141592653589793) + .5));
-            paper->orientationArea[(sector % 4 + 4) % 4] += a;
-        }
         for (size_t m = 0; m < 12; ++m) {
-            if (!(paper->validHours[m] > 0))
-                paper->energy[s][m] = nan;
-            if (!std::isfinite (paper->energy[s][m]))
+            if (!(paper->validHours[m] > 0) || !std::isfinite (totals[s][m]))
                 continue;
             diffuse += a * result.diffuse[s][m];
-            incoming += a * paper->energy[s][m] * 1000;
+            incoming += a * totals[s][m] * 1000;
         }
     }
     paper->diffuseFraction = incoming > 0 ? diffuse / incoming : nan;
@@ -347,7 +346,12 @@ void Run (const Want& want)
     }
     for (size_t d = 0; d < weights.size (); ++d)
         paper->dailyUtci[d] = weights[d] > 0 ? paper->dailyUtci[d] / weights[d] : nan;
-    PaperGeometry (*record, *paper);
+    paper->project = [record] (double bearing, double tilt, double zoom) {
+        const auto current = [&] { return ss::SunStudyStore::Get ().CompletedRecord (record->id) == record; };
+        auto pixels = current () ? PaperGeometry (*record, bearing, tilt, zoom) : std::vector<int> {};
+        return current () ? std::move (pixels) : std::vector<int> {};
+    };
+    paper->pixels = paper->project (0, .45, 1);
     const double seconds = std::chrono::duration<double> (std::chrono::steady_clock::now () - started).count ();
     figures.station = weather.identity.city + ", " + weather.identity.country;
     figures.studyId = want.studyId;
@@ -355,13 +359,6 @@ void Run (const Want& want)
     figures.weatherSha256 = weather.identity.sha256;
     if (gCancel.load ())
         return;
-    try {
-        figures.reportFolder = archviz::planting::PathText (
-            archviz::WriteWeatherReport (figures, archviz::planting::TapiocaDataFolder (L"Export")));
-    }
-    catch (const std::exception& e) {
-        figures.reportError = e.what ();
-    }
     Publish (want, [&] (PlantingClimate& c) {
         if (gCancel.load ())
             return;
@@ -372,8 +369,6 @@ void Run (const Want& want)
         if (std::any_of (result.report.validHours.begin (), result.report.validHours.end (),
                          [] (double h) { return h > 0; }))
             c.skyExposure = std::make_shared<const std::vector<double>> (std::move (result.skyExposure));
-        c.reportFolder = figures.reportFolder;
-        c.reportError = figures.reportError;
         c.samples = result.traced;
         c.dli = figures.dli;
         c.energyKwh = figures.energyKwh;

@@ -24,6 +24,7 @@
 #include "ArchViz/PlantHardiness.hpp"
 #include "ArchViz/PlantingFiles.hpp"
 #include "ArchViz/SunStudyPreview.hpp"
+#include "ArchViz/WindSolverAvailability.hpp"
 #include "NativeCommands/SunStudyHudRunner.hpp"
 
 #include <imgui.h>
@@ -465,10 +466,22 @@ void WeatherLight (pl::PlantingHud& hud, const pl::ClimateState& climate, const 
     }
     if (run.state != State::Ready)
         return;
-    if (!run.reportFolder.empty () && ImGui::Button ("Open EPW report (CSV and PNG)"))
-        OpenFolderInExplorer (std::filesystem::u8path (run.reportFolder));
-    if (!run.reportError.empty ())
-        ImGui::TextWrapped ("Report export failed: %s", run.reportError.c_str ());
+    if (ImGui::TreeNode ("Pedestrian wind / seasonal comfort")) {
+        static WindSolverAvailability solver;
+        if (solver.Status () == WindSolverAvailability::State::Unchecked)
+            solver.Check ();
+        const auto status = solver.Status ();
+        if (status == WindSolverAvailability::State::Ready)
+            ImGui::TextDisabled ("OpenFOAM available. No validated pedestrian wind field for this study.");
+        else if (status == WindSolverAvailability::State::Checking)
+            ImGui::TextDisabled ("Checking the optional wind solver...");
+        else {
+            ImGui::TextDisabled ("Wind studies disabled: Ubuntu WSL with OpenFOAM is unavailable.");
+            if (ImGui::SmallButton ("Recheck wind solver"))
+                solver.Check ();
+        }
+        ImGui::TreePop ();
+    }
     DliMapControls (hud, studyId, run);
     ImGui::TextDisabled ("%s, %d: %zu samples, %.0f s. Archicad's sun agrees with an independent calculation "
                          "to %.2f deg on average.",

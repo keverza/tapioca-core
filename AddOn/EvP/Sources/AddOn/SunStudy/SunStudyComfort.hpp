@@ -26,6 +26,7 @@ class ComfortInterval {
     ComfortInterval (const ComfortWeather& weather, const rust::ClimateInterval& light);
     double Add (ComfortView view, bool sunlit, ComfortSample& sample) const;
     double Utci (double radiantC, bool& limited) const;
+    double RadiantTemperature (ComfortView view, bool sunlit) const;
 
   private:
     std::array<double, 7> polynomial {};

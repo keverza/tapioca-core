@@ -606,6 +606,7 @@ set (EVP_ARCHVIZ_SOURCES
     "${EVP_ROOT}/Sources/AddOn/ArchViz/DiligentHudPlantingResults.cpp"
     "${EVP_ROOT}/Sources/AddOn/ArchViz/DiligentHudPlantingCatalogue.cpp"
     "${EVP_ROOT}/Sources/AddOn/ArchViz/DiligentHudPlantingClimate.cpp"
+    "${EVP_ROOT}/Sources/AddOn/ArchViz/WindSolverAvailability.cpp"
     "${EVP_ROOT}/Sources/AddOn/ArchViz/DiligentHudClimateFigures.cpp"
     "${EVP_ROOT}/Sources/AddOn/ArchViz/DiligentHudPlantingScheme.cpp"
     "${EVP_ROOT}/Sources/AddOn/ArchViz/DiligentHudPlantingFit.cpp"

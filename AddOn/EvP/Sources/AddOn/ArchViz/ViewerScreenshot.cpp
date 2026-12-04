@@ -10,6 +10,7 @@
 // file directly.
 
 #include "ArchViz/ViewerScreenshot.hpp"
+#include "ArchViz/WeatherReport.hpp"
 
 #include "ArchViz/ArchVizLog.hpp"
 #include "ArchViz/Camera.hpp"
@@ -145,6 +146,50 @@ bool SaveImage (const std::vector<uint8_t>& image, uint32_t width, uint32_t heig
         return false;
     }
     return true;
+}
+
+void CaptureWeatherSheet (HudState& state, const std::filesystem::path& exportFolder)
+{
+    auto& frame = state.captureFrame;
+    frame.active = true;
+    frame.paperDirty = true;
+    if (frame.previewOnly) {
+        frame.previewOnly = false;
+        return;
+    }
+    LayoutReportPage page;
+    page.type = ReportTemplate::Weather;
+    page.weather = frame.weather;
+    std::vector<uint8_t> pixels;
+    if (!ComposeReportPage (page, pixels)) {
+        Fail (state, "Could not compose the EPW layout");
+        return;
+    }
+    const auto format = ReportPageFormat (0);
+    std::filesystem::path path;
+    if (frame.exportPage >= 0)
+        path = exportFolder /
+               (std::string ("0") + std::to_string (frame.exportPage + 1) + " - " + ReportTitle (page.type) + ".png");
+    std::string error;
+    if (!SaveImage (pixels, format.width, format.height, kShotSunStudy, 1, path, error)) {
+        Fail (state, error);
+        return;
+    }
+    if (frame.exportWeatherCsv && page.weather->result) {
+        try {
+            auto csv = path;
+            WriteWeatherCsv (*page.weather->result, csv.replace_extension (L".csv"));
+        }
+        catch (const std::exception& e) {
+            Fail (state, "Layout saved to " + Utf8 (path) + "; CSV export failed: " + e.what ());
+            return;
+        }
+    }
+    state.sunShotResult = "Saved " + Utf8 (path);
+    if (frame.exportPage >= 0) {
+        frame.AdvancePageExport ();
+        state.sunShotResult = "Saved " + std::to_string (frame.SunPageCount ()) + " layouts: " + Utf8 (exportFolder);
+    }
 }
 
 // Use the same per-sample lit mask as the single-shadow shader. Padding and
@@ -402,6 +447,11 @@ DiligentViewportTarget& ViewerScreenshot::TargetFor (DiligentViewportTarget& sur
         return surface;
     state.sunShotRequested = false;
     kind_ = state.shotKind;
+    if (kind_ == kShotSunStudy && state.captureFrame.builder &&
+        state.captureFrame.reportType == int (ReportTemplate::Weather)) {
+        CaptureWeatherSheet (state, exportFolder_);
+        return surface;
+    }
     if (kind_ == kShotSunStudy) {
         const auto payload = scene.ShownAnalysisPayload ();
         state.captureFrame.legendPlan = payload ? payload->capturePlan : nullptr;
@@ -439,8 +489,6 @@ DiligentViewportTarget& ViewerScreenshot::TargetFor (DiligentViewportTarget& sur
         report_ = {};
         report_.format = frame.pageFormat;
         report_.type = ReportTemplate (frame.reportType);
-        if (report_.type == ReportTemplate::Weather)
-            report_.weather = frame.weather;
         report_.clocks = frame.clocks;
         report_.tileAspect = frame.tileAspect;
         if (report_.type == ReportTemplate::Planting) {
@@ -453,7 +501,8 @@ DiligentViewportTarget& ViewerScreenshot::TargetFor (DiligentViewportTarget& sur
             report_.pending = false;
         }
         panelIndex_ = 0;
-        state.captureFrame.shadowStep = (std::max) (0, frame.panelSteps.front ());
+        if (!frame.panelSteps.empty ())
+            state.captureFrame.shadowStep = (std::max) (0, frame.panelSteps.front ());
         state.captureFrame.captions.clear ();
         state.captureFrame.progress = 0;
         state.captureFrame.progressText = "Preparing shadow analysis";
@@ -472,7 +521,7 @@ DiligentViewportTarget& ViewerScreenshot::TargetFor (DiligentViewportTarget& sur
     device_ = device;
     frames_ = 0;
     state.sunShotBusy = true;
-    if (reporting_ && frame.seasonal) {
+    if (reporting_ && frame.seasonal && report_.type != ReportTemplate::Weather) {
         waitingDay_ = true;
         StartSeason (state, 0, scene.Stats ().latitudeDegrees < 0);
     }

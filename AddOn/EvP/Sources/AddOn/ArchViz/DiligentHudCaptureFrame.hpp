@@ -109,9 +109,7 @@ struct CaptureFrame {
             for (int i = 0; i <= divisions; ++i)
                 clocks.push_back (ClockAtDivision (i));
         }
-        else if (page == int (ReportTemplate::Weather))
-            clocks = { 540, 900 };
-        else
+        else if (page != int (ReportTemplate::Weather))
             clocks.push_back (720);
         panelSteps.assign (clocks.size (), -1);
         // A planting page has a tile per layer, each its own study's map.
@@ -120,6 +118,8 @@ struct CaptureFrame {
         paperDirty = true;
         navigationTile = 0;
     }
+    bool exportWeatherCsv = false;
+    float mapBearing = 0, mapTilt = .45f, mapZoom = 1;
     std::vector<int> clocks;
     std::vector<std::string> captions;
     std::string seasonLabels[3];

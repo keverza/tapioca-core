@@ -139,7 +139,7 @@ bool DrawPlanting (Graphics& g, Drawing& d, const LayoutReportPage& p, float W, 
 // frame's patch order; the project rotation only applies to the 3D overlay.
 void DrawWeatherFigures (Drawing& d, const WeatherPageFigures& f, float x, float top, float width, float height)
 {
-    const float row = height, radius = (std::min) ((row - 84.f) * .5f, width * .30f);
+    const float row = height, radius = (std::min) ((row - 84.f) * .5f, width * .45f);
     const float cx = x + width * .5f, cy = top + (row - 24.f) * .5f;
     constexpr ARGB speeds[] = { 0xff440154, 0xff3b528b, 0xff21918c, 0xff5ec962, 0xfffde725 };
     double windMax = 0;
@@ -267,12 +267,12 @@ ARGB PaperColour (double fraction)
     }();
     return colours[size_t (std::clamp (fraction, 0., 1.) * 255)];
 }
-void MapRow (Drawing& d, const ClimatePaperData& data, const std::vector<rust::Monthly>* values, const char* title,
-             float x, float y, bool svf = false)
+void MapRow (Drawing& d, const ClimatePaperData& data, const std::vector<int>& pixels,
+             const std::vector<rust::Monthly>* values, const char* title, float x, float y, bool svf = false)
 {
     const float w = svf ? 237.f : 790.f;
     Heading (d, x, y, w, title);
-    if (data.pixels.size () != data.width * data.height || (!svf && !values)) {
+    if (pixels.size () != ClimatePaperData::width * ClimatePaperData::height || (!svf && !values)) {
         d.Text ("No measured geometry", x, y + 34, w, 26, 14);
         return;
     }
@@ -287,7 +287,7 @@ void MapRow (Drawing& d, const ClimatePaperData& data, const std::vector<rust::M
         std::vector<ARGB> image (sw * sh);
         for (int j = 0; j < sh; ++j)
             for (int i = 0; i < sw; ++i) {
-                const int s = data.pixels[(j * data.height / sh) * data.width + i * data.width / sw];
+                const int s = pixels[(j * data.height / sh) * data.width + i * data.width / sw];
                 ARGB colour = s == -1 ? 0xfff4f7f5 : 0xffc7cfcc;
                 double v = std::nan ("");
                 if (s >= 0 && svf && size_t (s) < data.skyView.size ())
@@ -318,7 +318,7 @@ void MapRow (Drawing& d, const ClimatePaperData& data, const std::vector<rust::M
 }
 void MonthlyClimate (Drawing& d, const WeatherData& file, float x, float y, float w, float h, bool radiation)
 {
-    Heading (d, x, y, w, radiation ? "Global irradiation & air temperature" : "Precipitation & air temperature");
+    Heading (d, x, y, w, radiation ? "Global irradiation / kWh/m²" : "Precipitation & air temperature");
     const float bottom = y + h - 24, chartH = h - 78;
     double peak = 0, tmin = INFINITY, tmax = -INFINITY;
     for (const auto& m : file.months)
@@ -329,19 +329,28 @@ void MonthlyClimate (Drawing& d, const WeatherData& file, float x, float y, floa
             if (std::isfinite (m.meanDryBulbC))
                 tmax = std::max (tmax, m.meanDryBulbC);
         }
-    const float col = w / 12;
+    constexpr float axis = 35;
+    const float col = (w - axis) / 12;
+    Pen grid (Color (255, 207, 216, 212), 1);
+    for (int tick = 0; tick <= 4; ++tick) {
+        if (peak == 0 && tick)
+            break;
+        const float at = bottom - chartH * tick / 4;
+        d.Text (Number (peak * tick / 4), x, at - 8, axis, 16, 11);
+        d.g.DrawLine (&grid, x + axis, at, x + w, at);
+    }
     SolidBrush bars (Color (255, 110, 197, 158));
     Pen line (Color (255, 33, 102, 121), 2), minimum (Color (255, 117, 166, 45), 2);
     for (int i = 0; i < 12; ++i) {
         const auto& m = file.months[i];
-        const float left = x + col * i;
+        const float left = x + axis + col * i;
         d.Text (months[i], left, bottom, col, 15, 10, false, true);
         if (!m.records)
             continue;
         const double v = radiation ? m.globalHorizontalKwhM2 : m.precipitationMm;
         if (std::isfinite (v) && peak > 0)
             d.g.FillRectangle (&bars, left + 3, bottom - float (v / peak) * chartH, col - 6, float (v / peak) * chartH);
-        if (!i || !file.months[i - 1].records)
+        if (radiation || !i || !file.months[i - 1].records)
             continue;
         for (bool low : { false, true }) {
             const double a = low ? file.months[i - 1].minDryBulbC : file.months[i - 1].meanDryBulbC;
@@ -352,9 +361,56 @@ void MonthlyClimate (Drawing& d, const WeatherData& file, float x, float y, floa
                               bottom - float ((b - tmin) / std::max (1., tmax - tmin)) * chartH);
         }
     }
-    d.Text ("Bars: 0–" + Number (peak, radiation ? " kWh/m²" : " mm") + "   Mean / min: " + Number (tmin) + "–" +
-                Number (tmax, " °C"),
-            x, y + 24, w, 23, 12, false, true);
+    if (!radiation)
+        d.Text ("Precipitation / mm    Mean / min: " + Number (tmin) + "–" + Number (tmax, " °C"), x, y + 24, w, 23, 12,
+                false, true);
+}
+ARGB UtciColour (double value)
+{
+    static const auto* preset = overlaylayers::FindGradientPreset ("utci");
+    if (!preset || !std::isfinite (value))
+        return 0xff666666;
+    const double fraction = (value - preset->defaultMin) / (preset->defaultMax - preset->defaultMin);
+    auto rgba = preset->stops[0].rgba;
+    for (const auto& stop : preset->Stops ())
+        if (fraction >= stop.at)
+            rgba = stop.rgba;
+    return 0xff000000 | (rgba >> 8);
+}
+void ThermalMaps (Drawing& d, const ClimatePaperData& data, const std::vector<int>& pixels, float x, float y)
+{
+    Heading (d, x, y, 790, "Baseline receiver UTCI / °C   •   interval ending 12:00, local standard time");
+    constexpr const char* dates[] = { "20 March", "21 June", "22 September", "21 December" };
+    for (size_t i = 0; i < 4; ++i) {
+        const auto& values = data.noonUtci[i];
+        const float left = x + 197 * i;
+        d.Text (dates[i], left, y + 24, 190, 18, 12, true, true);
+        if (pixels.size () != data.width * data.height || values.empty ()) {
+            d.Text ("Unavailable", left, y + 55, 190, 20, 13, false, true);
+            continue;
+        }
+        std::vector<ARGB> image;
+        image.reserve (pixels.size ());
+        for (int s : pixels)
+            image.push_back (s == -1                                 ? 0xfff4f7f5
+                             : s >= 0 && size_t (s) < values.size () ? UtciColour (values[s])
+                                                                     : 0xffc7cfcc);
+        Bitmap bitmap (data.width, data.height, data.width * 4, PixelFormat32bppARGB,
+                       reinterpret_cast<BYTE*> (image.data ()));
+        d.g.DrawImage (&bitmap, RectF (left + 30, y + 41, 126, 73));
+    }
+    const auto* preset = overlaylayers::FindGradientPreset ("utci");
+    if (preset) {
+        float at = x;
+        for (const auto& stop : preset->Stops ()) {
+            SolidBrush brush (0xff000000 | (stop.rgba >> 8));
+            d.g.FillRectangle (&brush, at, y + 117, 41.f, 6.f);
+            d.Text (Number (std::round (preset->defaultMin + stop.at * (preset->defaultMax - preset->defaultMin))), at,
+                    y + 123, 41, 15, 11);
+            at += 42;
+        }
+        d.Text ("°C   |   Dark gray: missing UTCI", at + 8, y + 117, 300, 20, 12);
+    }
 }
 void DailyGrids (Drawing& d, const WeatherData& file, const ClimatePaperData& data, float x, float y)
 {
@@ -384,6 +440,8 @@ void DailyGrids (Drawing& d, const WeatherData& file, const ClimatePaperData& da
     const char* names[] = { "Air temperature / °C", "Global irradiation / kWh/m²", "Precipitation / mm",
                             "Outdoor UTCI / °C" };
     for (int k = 0; k < 4; ++k) {
+        constexpr const char* presets[] = { "sunlight-warm", "red-poppy", "stormwater-depth", "utci" };
+        const auto* preset = overlaylayers::FindGradientPreset (presets[k]);
         double lo = INFINITY, hi = -INFINITY;
         for (double v : values[k])
             if (std::isfinite (v)) {
@@ -396,14 +454,21 @@ void DailyGrids (Drawing& d, const WeatherData& file, const ClimatePaperData& da
             d.Text (months[m], left, y + 48 + m * 10, 28, 10, 9);
             for (int j = 0; j < 31; ++j) {
                 double v = values[k][m * 31 + j];
-                SolidBrush b (std::isfinite (v) ? PaperColour (hi > lo ? (v - lo) / (hi - lo) : .5) : 0xffe6e9e7);
+                ARGB colour = 0xffe6e9e7;
+                if (preset && std::isfinite (v)) {
+                    const double fraction = hi > lo ? (v - lo) / (hi - lo) : .5;
+                    colour = k == 3
+                                 ? UtciColour (v)
+                                 : 0xff000000 | (SunStudyRampColour (preset->Stops (), float (.5 + 9 * fraction)) >> 8);
+                }
+                SolidBrush b (colour);
                 d.g.FillRectangle (&b, left + 28 + j * 5.2f, y + 48 + m * 10, 5.f, 9.f);
             }
         }
         d.Text (Number (lo) + " – " + Number (hi), left, y + 171, 194, 20, 13, false, true);
     }
 }
-bool ClimateSheet (Drawing& d, const LayoutReportPage& p, float W, float H, std::vector<PaperViewportRect>* tiles)
+bool ClimateSheet (Drawing& d, const LayoutReportPage& p)
 {
     const auto& f = *p.weather;
     d.Text ("ENVIRONMENTAL ANALYSIS REPORT    /    EPW", 25, 12, 1000, 24, 16, true);
@@ -414,28 +479,9 @@ bool ClimateSheet (Drawing& d, const LayoutReportPage& p, float W, float H, std:
     const auto* data = run ? run->paper.get () : nullptr;
     if (f.file && data) {
         const auto& file = *f.file;
-        const auto& id = file.identity;
-        double area = std::accumulate (data->areas.begin (), data->areas.end (), 0.);
         const double valid = std::accumulate (data->validHours.begin (), data->validHours.end (), 0.);
         const double missing = std::accumulate (data->missingHours.begin (), data->missingHours.end (), 0.);
         const double clamped = std::accumulate (run->clampedHours.begin (), run->clampedHours.end (), 0.);
-        Card (d, left, 133, "Weather station & file",
-              { { "WMO", id.wmo },
-                { "Source", id.source },
-                { "Elevation", Number (id.elevationM, " m") },
-                { "Interval", Number (file.IntervalHours () * 60, " min") },
-                { "Records", std::to_string (file.records.size ()) },
-                { "Standard time", "UTC " + Number (id.timeZoneHours) } });
-        Card (d, left + 247, 133, "Analysed surfaces",
-              { { "Elements", std::to_string (run->elements ? run->elements->size () : 0) },
-                { "Samples", std::to_string (run->samples) },
-                { "Measured area", Number (area, " m²") },
-                { "Near horizontal", Number (data->horizontalArea, " m²") },
-                { "Other surfaces", Number (area - data->horizontalArea, " m²") },
-                { "N/E/S/W (%)", Number (100 * data->orientationArea[0] / area) + "/" +
-                                     Number (100 * data->orientationArea[1] / area) + "/" +
-                                     Number (100 * data->orientationArea[2] / area) + "/" +
-                                     Number (100 * data->orientationArea[3] / area) } });
         const auto distribution = [&] (const auto& samples, double threshold) {
             std::vector<std::pair<double, double>> ranked;
             double areaWithValue = 0, above = 0, median = std::nan ("");
@@ -461,7 +507,7 @@ bool ClimateSheet (Drawing& d, const LayoutReportPage& p, float W, float H, std:
             return std::pair { median, areaWithValue > 0 ? 100 * above / areaWithValue : std::nan ("") };
         };
         const auto dli = distribution (run->sampleDli, 10);
-        Card (d, left + 494, 133, "DLI & daylight",
+        Card (d, left, 133, "DLI & daylight",
               { { "DLI mean / median", Number (Mean (run->dli)) + " / " + Number (dli.first) },
                 { "DLI ≥ 10", Number (dli.second, "% area") },
                 { "Mean daylight", Number (Mean (run->daylightKlx), " klx") },
@@ -478,7 +524,7 @@ bool ClimateSheet (Drawing& d, const LayoutReportPage& p, float W, float H, std:
                 bins[v < .5 ? 0 : v < .75 ? 1 : 2] += data->areas[i];
             }
         const double measured = bins[0] + bins[1] + bins[2];
-        Card (d, left, 281, "Sky diffuse & sky view",
+        Card (d, left + 247, 133, "Sky diffuse & sky view",
               { { "Diffuse share", Number (data->diffuseFraction * 100, "%") },
                 { "Mean sky view", Number (run->skyView) },
                 { "Range", Number (lo) + " – " + Number (hi) },
@@ -486,45 +532,39 @@ bool ClimateSheet (Drawing& d, const LayoutReportPage& p, float W, float H, std:
                 { "0.50–0.75", Number (100 * bins[1] / measured, "%") },
                 { "SVF < 0.50", Number (100 * bins[0] / measured, "%") } });
         Card (
-            d, left + 247, 281, "Outdoor comfort / UTCI",
+            d, left + 494, 133, "Outdoor comfort / UTCI",
             { { "Mean monthly", Number (Mean (run->utciC), " °C") },
               { "Radiant temp.", Number (Mean (run->mrtC), " °C") },
               { "No stress", Number (run->stressHours[5], " h") },
               { "Moderate heat", Number (run->stressHours[6], " h") },
               { "Strong or hotter", Number (run->stressHours[7] + run->stressHours[8] + run->stressHours[9], " h") } });
-        Card (d, left + 494, 281, "Weather coverage & quality",
-              { { "Radiation valid", Number (valid, " h") },
-                { "Radiation missing", Number (missing, " h") },
-                { "Coverage", Number (valid * 100 / (valid + missing), "%") },
+        Card (d, left, 881, "Weather coverage & quality",
+              { { "Coverage", Number (valid * 100 / (valid + missing), "%") },
                 { "UTCI clamped", Number (clamped, " h") },
                 { "Solar closure", Number (run->closureAnnual * 100, "%") },
                 { "Illuminance gaps", Number (run->luxUnavailableHours, " h") } });
-        MapRow (d, *data, run->sampleDli.get (), "DLI   /   mol/m²/day     •     mean of valid months and monthly maps",
-                right, 134);
-        MapRow (d, *data, run->sampleDaylightKlx.get (), "Exterior daylight   /   klx     •     daylight-hour mean",
-                right, 326);
-        MapRow (d, *data, &data->energy, "Receiver irradiation   /   kWh/m²/month     •     valid radiation hours",
-                right, 518);
-        MapRow (d, *data, nullptr, "Geometric sky view  /  0–1", left + 494, 466, true);
-        MonthlyClimate (d, file, left, 708, 363, 175, false);
-        MonthlyClimate (d, file, left + 372, 708, 362, 175, true);
-        DailyGrids (d, file, *data, right, 714);
+        const auto& pixels = f.mapPixels ? *f.mapPixels : data->pixels;
+        MapRow (d, *data, pixels, run->sampleDli.get (),
+                "DLI   /   mol/m²/day     •     mean of valid months and monthly maps", right, 134);
+        MapRow (d, *data, pixels, run->sampleDaylightKlx.get (),
+                "Exterior daylight   /   klx     •     daylight-hour mean", right, 326);
+        MapRow (d, *data, pixels, nullptr, "Geometric sky view  /  0–1", left + 494, 320, true);
+        MonthlyClimate (d, file, left, 655, 500, 210, false);
+        MonthlyClimate (d, file, 550, 655, 500, 210, true);
+        DailyGrids (d, file, *data, right, 881);
+        ThermalMaps (d, *data, pixels, right, 514);
+        const auto& mean = data->scenarioMeans;
+        Card (d, left + 247, 881, "Protection scenarios / mean UTCI",
+              { { "Baseline", Number (mean[0], " °C") },
+                { "No direct sun", Number (mean[1], " °C") },
+                { "No wind", Number (mean[2], " °C") },
+                { "Full protection", Number (mean[3], " °C") } });
+        d.Text ("Valid area-hours • EPW 10 m wind; sheltered wind = 0.5 m/s. Shade removes direct beam only.",
+                left + 247, 986, 465, 50, 13);
     }
-    Heading (d, left, 435, 734, "Climate & solar diagrams");
-    DrawWeatherFigures (d, f, left, 466, 237, 204);
-    MonthlyEnergy (d, f, left, 890, 734, 200);
-    Heading (d, right, 923, 790, "Seasonal geometry   /   measured sun and shadow, local time");
-    for (size_t i = 0; i < p.panels.size (); ++i) {
-        const float x = right + 132 * i;
-        const auto& t = p.panels[i];
-        d.Text (t.date + " / " + (i % 2 ? "15:00" : "09:00"), x, 951, 129, 21, 13, true, true);
-        const float w = 126, h = std::min (88.f, w / (p.tileAspect > 0 ? p.tileAspect : 1.5f));
-        if (tiles)
-            tiles->push_back ({ x / W, 977 / H, w / W, h / H });
-        if (!DrawTile (d.g, t, x, 977, w, h, w / h))
-            return false;
-        d.Text (t.metric, x, 1067, 128, 26, 11, false, true);
-    }
+    Heading (d, left, 286, 734, "Climate & solar diagrams");
+    DrawWeatherFigures (d, f, left, 320, 237, 277);
+    MonthlyEnergy (d, f, 1075, 655, 500, 210);
     return true;
 }
 } // namespace
@@ -553,21 +593,15 @@ void StoreReportTile (ReportPanel& p, std::vector<uint8_t>& source)
     p.width = w;
     p.height = h;
 }
-std::filesystem::path WriteWeatherReport (const evp::sunstudy::PlantingClimate& run, const std::filesystem::path& root)
+void WriteWeatherCsv (const evp::sunstudy::PlantingClimate& run, const std::filesystem::path& path)
 {
     namespace fs = std::filesystem;
-    if (root.empty ())
-        throw std::runtime_error ("Export folder is unavailable");
-    fs::create_directories (root);
-    const auto name = "EPW-" + std::to_string (run.year) + "-" + run.weatherSha256.substr (0, 8) + "-" +
-                      std::to_string (std::chrono::system_clock::now ().time_since_epoch ().count ());
-    const auto temp = root / (name + ".partial");
-    if (!fs::create_directory (temp))
-        throw std::runtime_error ("Could not reserve the weather report directory");
+    auto temp = path;
+    temp += L".partial";
     try {
         std::ofstream csv;
         csv.exceptions (std::ios::failbit | std::ios::badbit);
-        csv.open (temp / "Monthly climate.csv", std::ios::binary);
+        csv.open (temp, std::ios::binary);
         csv.imbue (std::locale::classic ());
         csv << "\xEF\xBB\xBF"
                "Study,Station,Weather SHA256,Year,Month,Irradiation (kWh/m2),Daylight (klx),DLI (mol/m2/day),Radiation "
@@ -582,10 +616,8 @@ std::filesystem::path WriteWeatherReport (const evp::sunstudy::PlantingClimate& 
             return text + '"';
         };
         const char* months[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
-        double peak = 0;
         for (size_t m = 0; m < 12; ++m) {
             const double energy = run.coverage[m] > 0 ? run.energyKwh[m] : std::nan ("");
-            peak = (std::max) (peak, energy);
             csv << quote (run.studyId) << ',' << quote (run.station) << ',' << run.weatherSha256 << ',' << run.year
                 << ',' << months[m];
             for (double value : { energy, run.daylightKlx[m], run.coverage[m] > 0 ? run.dli[m] : std::nan (""),
@@ -597,52 +629,13 @@ std::filesystem::path WriteWeatherReport (const evp::sunstudy::PlantingClimate& 
             csv << "\r\n";
         }
         csv.close ();
-        GdiplusStartupInput init;
-        ULONG_PTR token = 0;
-        if (GdiplusStartup (&token, &init, nullptr) != Ok)
-            throw std::runtime_error ("Could not start weather report renderer");
-        struct Shutdown {
-            ULONG_PTR token;
-            ~Shutdown ()
-            {
-                GdiplusShutdown (token);
-            }
-        } shutdown { token };
-        Bitmap image (1100, 630, PixelFormat32bppARGB);
-        {
-            Graphics g (&image);
-            g.Clear (Color (255, 249, 250, 247));
-            g.SetTextRenderingHint (TextRenderingHintAntiAliasGridFit);
-            Drawing d { g };
-            d.Text ("EPW  /  Monthly irradiation", 54, 28, 990, 58, 38, true);
-            d.Text (run.station + "  |  " + std::to_string (run.year) + "  |  " + run.studyId, 54, 90, 990, 38, 22);
-            d.Text ("Area-weighted solar energy on measured geometry (kWh/m2)", 54, 146, 990, 32, 18);
-            SolidBrush bar (Color (255, 203, 141, 54));
-            for (int m = 0; m < 12; ++m) {
-                const float x = 54.f + m * 82.f;
-                const bool valid = run.coverage[m] > 0 && std::isfinite (run.energyKwh[m]);
-                const float height = valid && peak > 0 ? float (265 * run.energyKwh[m] / peak) : 0;
-                g.FillRectangle (&bar, x + 10, 490.f - height, 54.f, height);
-                char value[32] = "--";
-                if (valid)
-                    std::snprintf (value, sizeof value, "%.1f", run.energyKwh[m]);
-                d.Text (value, x, 455 - height, 74, 32, 17, false, true);
-                d.Text (months[m], x, 500, 74, 32, 18, true, true);
-            }
-            d.Text ("Direct + diffuse + ground-reflected energy.  -- = unavailable.  See CSV for coverage and comfort.",
-                    54, 559, 990, 36, 17);
-        }
-        const CLSID png = { 0x557cf406, 0x1a04, 0x11d3, { 0x9a, 0x73, 0, 0, 0xf8, 0x1e, 0xf3, 0x2e } };
-        if (image.Save ((temp / "Monthly irradiation.png").c_str (), &png, nullptr) != Ok)
-            throw std::runtime_error ("Could not save monthly irradiation PNG");
-        fs::rename (temp, root / name);
+        fs::rename (temp, path);
     }
     catch (...) {
         std::error_code ignored;
-        fs::remove_all (temp, ignored);
+        fs::remove (temp, ignored);
         throw;
     }
-    return root / name;
 }
 
 bool ComposeReportPage (const LayoutReportPage& p, std::vector<uint8_t>& rgba,
@@ -651,14 +644,15 @@ bool ComposeReportPage (const LayoutReportPage& p, std::vector<uint8_t>& rgba,
     using namespace Gdiplus;
     const bool matrix = UsesClockViews (p.type);
     const bool weather = p.type == ReportTemplate::Weather;
-    if (weather && (!p.weather || p.clocks.size () != 2))
+    if (weather && !p.weather)
         return false;
     const bool planting = p.type == ReportTemplate::Planting;
     const unsigned cols = planting ? unsigned (p.panels.size ())
                           : matrix ? unsigned (p.clocks.size ())
                                    : 3,
                    rows = matrix ? 3 : 1;
-    if (!cols || cols > (planting ? unsigned (kPlantingMaxTiles) : 9u) || p.panels.size () != size_t (cols) * rows)
+    if (!weather &&
+        (!cols || cols > (planting ? unsigned (kPlantingMaxTiles) : 9u) || p.panels.size () != size_t (cols) * rows))
         return false;
     GdiplusStartupInput init;
     ULONG_PTR token = 0;
@@ -683,7 +677,7 @@ bool ComposeReportPage (const LayoutReportPage& p, std::vector<uint8_t>& rgba,
         if (!weather)
             d.Text (ReportTitle (p.type), m, 32, 1100, 64, 42, true);
         if (weather)
-            ok = ClimateSheet (d, p, W, H, viewports);
+            ok = ClimateSheet (d, p);
         else if (planting) {
             const float footer = H - (p.legendHeight ? p.legendHeight / scale + 12 : 85);
             ok = DrawPlanting (g, d, p, W, footer, viewports, H);

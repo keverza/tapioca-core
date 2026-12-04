@@ -3,6 +3,7 @@
 #include "ArchViz/DiligentHud.hpp"
 #include "ArchViz/DiligentHudPlantingParts.hpp"
 #include "ArchViz/LayoutReportPage.hpp"
+#include "SunStudy/SunStudyPlantingClimate.hpp"
 #include "ArchViz/SunStudyColourControls.hpp"
 #include "ArchViz/HudShell.hpp"
 #include "ArchViz/TapiocaUI/Foundation/ScopedStyle.hpp"
@@ -473,6 +474,8 @@ bool DrawCaptureFrame (HudState& state, const CaptureDock& dock, ScreenshotSize 
         }
         if (frame.builder) {
             const char* papers[] = { "A4 landscape", "A4 portrait", "A3 landscape", "A3 portrait" };
+            if (frame.weather && !frame.PlantingBuilder ())
+                ImGui::Checkbox ("Export monthly EPW data (.csv) with layout", &frame.exportWeatherCsv);
             if (UsesClockViews (ReportTemplate (frame.reportType)))
                 frame.paperDirty |= DrawShadowPalette (
                     "single", { { &state.sunSingleLitRgba, kSingleShadowLitRgba, "Sunlit", "Sunlit at the tile clock" },
@@ -493,7 +496,7 @@ bool DrawCaptureFrame (HudState& state, const CaptureDock& dock, ScreenshotSize 
             if (frame.reportType == int (ReportTemplate::Planting))
                 ImGui::TextDisabled ("%zu layer view(s), shown in turn; nothing is traced",
                                      frame.plantingPayloads.size ());
-            else
+            else if (frame.reportType != int (ReportTemplate::Weather))
                 ImGui::TextDisabled ("Equinox  /  Summer solstice  /  Winter solstice");
             const auto previousClocks = frame.clocks;
             if (frame.reportType == 0)
@@ -521,15 +524,40 @@ bool DrawCaptureFrame (HudState& state, const CaptureDock& dock, ScreenshotSize 
                              frame.reportType == int (ReportTemplate::Weather) ? frame.SunPageCount ()
                                                                                : frame.reportType + 1,
                              frame.SunPageCount (), page.width, page.height);
-            ImGui::SliderFloat ("Tile W:H", &frame.tileAspect, .4f, 3.f, "%.2f");
-            if (ImGui::Button (frame.editCamera ? "Finish camera edit" : "Edit shared camera")) {
-                frame.editCamera = !frame.editCamera;
-                frame.paperDirty |= !frame.measuredDraft;
+            if (frame.reportType == int (ReportTemplate::Weather)) {
+                ImGui::TextUnformatted ("Shared DLI, daylight and sky-view camera");
+                ImGui::SliderFloat ("Bearing", &frame.mapBearing, -180, 180, "%.0f deg");
+                ImGui::SliderFloat ("Oblique tilt", &frame.mapTilt, 0, 2, "%.2f");
+                ImGui::SliderFloat ("Zoom", &frame.mapZoom, .5f, 3, "%.2fx");
+                if (ImGui::Button ("Apply map camera") && frame.weather && frame.weather->result) {
+                    const auto paper = frame.weather->result->paper;
+                    if (paper && paper->project) {
+                        auto figures = std::make_shared<WeatherPageFigures> (*frame.weather);
+                        figures->mapPixels = std::make_shared<const std::vector<int>> (
+                            paper->project (frame.mapBearing * .017453292519943295, frame.mapTilt, frame.mapZoom));
+                        if (!figures->mapPixels->empty ()) {
+                            frame.weather = std::move (figures);
+                            frame.paperDirty = true;
+                        }
+                        else {
+                            state.sunShotFailed = true;
+                            state.sunShotResult =
+                                "Map camera unavailable: reopen the current study. Previous view retained.";
+                        }
+                    }
+                }
             }
-            ImGui::TextWrapped (
-                frame.editCamera
-                    ? "Over a tile: Shift + middle drag to orbit, middle drag to pan, wheel to zoom."
-                    : "Drag a tile corner to resize the grid. Double-click a tile to edit its shared camera.");
+            else {
+                ImGui::SliderFloat ("Tile W:H", &frame.tileAspect, .4f, 3.f, "%.2f");
+                if (ImGui::Button (frame.editCamera ? "Finish camera edit" : "Edit shared camera")) {
+                    frame.editCamera = !frame.editCamera;
+                    frame.paperDirty |= !frame.measuredDraft;
+                }
+                ImGui::TextWrapped (
+                    frame.editCamera
+                        ? "Over a tile: Shift + middle drag to orbit, middle drag to pan, wheel to zoom."
+                        : "Drag a tile corner to resize the grid. Double-click a tile to edit its shared camera.");
+            }
             if (ImGui::Button ("Render preview")) {
                 state.sunShotFailed = false;
                 frame.previewOnly = true;
@@ -561,13 +589,16 @@ bool DrawCaptureFrame (HudState& state, const CaptureDock& dock, ScreenshotSize 
             frame.rect, ViewerScreenshotTargetSize (view.width, view.height, kViewerScreenshotScales[frame.preset]));
         if (inlineControls && !frame.builder)
             ImGui::SameLine ();
-        if (frame.builder)
+        if (frame.builder && frame.reportType == int (ReportTemplate::Weather))
+            ImGui::TextUnformatted ("Single sheet");
+        else if (frame.builder)
             ImGui::Text ("%u panels", unsigned (frame.panelSteps.size ()) *
                                           (frame.reportType == int (ReportTemplate::Planting) ? 1u : 3u));
         else
             ImGui::Text ("%u x %u", crop.Width (), crop.Height ());
         ImGui::SameLine ();
-        ImGui::BeginDisabled (ShotPending (state) || !crop.Width () || !crop.Height ());
+        const bool weatherSheet = frame.builder && frame.reportType == int (ReportTemplate::Weather);
+        ImGui::BeginDisabled (ShotPending (state) || (!weatherSheet && (!crop.Width () || !crop.Height ())));
         // The planting page is one page: Capture saves it alone (#278).
         const bool exportAll = frame.builder && frame.reportType != int (ReportTemplate::Planting) &&
                                frame.reportType != int (ReportTemplate::Weather);

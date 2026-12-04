@@ -84,13 +84,20 @@ double ComfortInterval::Utci (double radiantC, bool& limited) const
     return utciValid ? value : std::numeric_limits<double>::quiet_NaN ();
 }
 
-double ComfortInterval::Add (ComfortView view, bool sunlit, ComfortSample& sample) const
+double ComfortInterval::RadiantTemperature (ComfortView view, bool sunlit) const
 {
     if (!radiantValid)
         return std::nan ("");
     const double longwave = view.skyFraction * infrared + (1.0 - view.skyFraction) * surfaceFlux;
     const double shortwave = (sunlit ? 0.22 * direct : 0.0) + 0.5 * (view.diffuseShare * diffuse + reflected);
-    const double radiantC = std::sqrt (std::sqrt ((longwave + 0.7 / 0.97 * shortwave) / kSigma)) - 273.15;
+    return std::sqrt (std::sqrt ((longwave + 0.7 / 0.97 * shortwave) / kSigma)) - 273.15;
+}
+
+double ComfortInterval::Add (ComfortView view, bool sunlit, ComfortSample& sample) const
+{
+    const double radiantC = RadiantTemperature (view, sunlit);
+    if (!std::isfinite (radiantC))
+        return std::nan ("");
     sample.mrtSum[month] += radiantC * hours;
     sample.mrtHours[month] += hours;
     if (!utciValid)

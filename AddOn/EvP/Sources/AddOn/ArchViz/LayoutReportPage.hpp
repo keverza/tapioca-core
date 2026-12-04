@@ -16,7 +16,7 @@ namespace geomsrv::archviz {
 enum class ReportTemplate { Analysis, Patterns, Access, Planting, Weather };
 inline bool UsesClockViews (ReportTemplate type)
 {
-    return type == ReportTemplate::Analysis || type == ReportTemplate::Weather;
+    return type == ReportTemplate::Analysis;
 }
 struct WeatherPageFigures {
     std::string station;
@@ -28,6 +28,7 @@ struct WeatherPageFigures {
     std::shared_ptr<const evp::sunstudy::WeatherData> file;
     std::shared_ptr<const evp::sunstudy::PlantingClimate> result;
     std::string filename;
+    std::shared_ptr<const std::vector<int>> mapPixels;
 };
 constexpr int kSunReportPages = 3;
 constexpr int kReportPages = 5;
