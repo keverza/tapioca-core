@@ -5,10 +5,36 @@
 #include "NativeCommands/OverlayLayerReading.hpp"
 #include "NativeCommands/VilniusContextBake.hpp"
 #include "Python/CommandControlDispatch.hpp"
+#include <algorithm>
 
 namespace geomsrv {
 namespace {
 namespace city = tapioca::vilnius;
+std::vector<std::string> BakeLayers ()
+{
+    GS::Array<API_Attribute> attributes;
+    if (ACAPI_Attribute_GetAttributesByType (API_LayerID, attributes) != NoError)
+        return {};
+    std::vector<std::string> layers;
+    std::string application;
+    for (const auto& attribute : attributes) {
+        if ((attribute.header.flags & (APILay_Hidden | APILay_Locked)) != 0)
+            continue;
+        const GS::UniString name (attribute.header.name);
+        if (name.IsEmpty ())
+            continue;
+        const std::string label = name.ToCStr (0, MaxUSize, CC_UTF8).Get ();
+        if (attribute.header.index == APIApplicationLayerAttributeIndex)
+            application = label;
+        else
+            layers.push_back (label);
+    }
+    std::sort (layers.begin (), layers.end ());
+    if (!application.empty ())
+        layers.insert (layers.begin (), application);
+    return layers;
+}
+
 class Site : public MainThreadCommand {
     NativeCommandResult ExecuteNative (const GS::ObjectState&, GS::ProcessControl&) const override
     {
@@ -79,10 +105,14 @@ class Publish : public MainThreadCommand {
             { std::make_shared<const archviz::overlaylayers::Layer> (value->layer) }, nullptr);
         if (value->scene.problems.truncated != 0)
             return NativeCommandResult::Failure ("Preview exceeds the renderer budget. Reduce the radius or layers.");
+        value->targetLayers = BakeLayers ();
         std::lock_guard lock (city::mutex);
         if (value->ticket != city::ticket)
             return NativeCommandResult::Failure ("Import superseded.");
         city::preview.store (value);
+        const auto& layers = value->targetLayers;
+        if (std::find (layers.begin (), layers.end (), city::selectedLayer) == layers.end ())
+            city::selectedLayer = layers.empty () ? "" : layers.front ();
         city::status = overlayreading::StringOf (params, "summary");
         const auto alreadyPlaced =
             meshes.GetSize () + rings.GetSize () - value->meshKeys.size () - value->ringKeys.size ();

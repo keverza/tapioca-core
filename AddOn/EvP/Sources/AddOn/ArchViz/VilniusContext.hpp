@@ -13,6 +13,7 @@ struct Preview {
     viz::overlayscene::Scene scene;
     viz::overlaylayers::Layer layer;
     std::vector<std::string> meshKeys, ringKeys;
+    std::vector<std::string> targetLayers; // writable project layers, application layer first
     std::vector<bool> bakeMesh;
     int ticket = 0;
 };
@@ -28,6 +29,7 @@ inline std::mutex mutex;
 inline std::optional<Request> request;
 inline int ticket = 0;
 inline std::string status;
+inline std::string selectedLayer;
 inline void Reset ()
 {
     std::lock_guard lock (mutex);
@@ -35,6 +37,7 @@ inline void Reset ()
     request.reset ();
     preview.store (nullptr);
     status.clear ();
+    selectedLayer.clear ();
 }
 } // namespace tapioca::vilnius
 

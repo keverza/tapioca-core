@@ -3,6 +3,7 @@
 #include "ArchViz/HudShellTabs.hpp"
 #include "ArchViz/VilniusContext.hpp"
 #include <imgui.h>
+#include <algorithm>
 
 namespace geomsrv::archviz::viewerhud {
 namespace {
@@ -12,7 +13,6 @@ void VilniusSection ()
     if (!ImGui::CollapsingHeader ("Vilnius 3D context"))
         return;
     static thread_local city::Request settings;
-    static thread_local char targetLayer[128] = "";
     ImGui::SliderInt ("Radius padding (m)", &settings.radius, 1, 1000);
     ImGui::InputDouble ("Elevation adjustment (m)", &settings.heightOffset, 0, 0, "%.2f");
     ImGui::Checkbox ("Registered parcels", &settings.parcels);
@@ -31,11 +31,25 @@ void VilniusSection ()
         city::request = settings;
         city::status = "Fetching geometry at the project origin...";
     }
-    ImGui::InputText ("Existing Archicad layer", targetLayer, sizeof (targetLayer));
     const auto preview = city::preview.load ();
-    ImGui::BeginDisabled (!preview || preview->ticket != city::ticket || !targetLayer[0]);
+    ImGui::BeginDisabled (!preview || preview->targetLayers.empty ());
+    if (ImGui::BeginCombo ("Target Archicad layer", city::selectedLayer.c_str ())) {
+        if (preview)
+            for (const auto& layer : preview->targetLayers) {
+                if (ImGui::Selectable (layer.c_str (), layer == city::selectedLayer))
+                    city::selectedLayer = layer;
+            }
+        ImGui::EndCombo ();
+    }
+    ImGui::EndDisabled ();
+    if (preview && preview->targetLayers.empty ())
+        ImGui::TextWrapped ("No writable layer found. Unlock and show a layer, then fetch the context again.");
+    const bool bakeable =
+        preview && (!preview->ringKeys.empty () ||
+                    std::find (preview->bakeMesh.begin (), preview->bakeMesh.end (), true) != preview->bakeMesh.end ());
+    ImGui::BeginDisabled (!bakeable || preview->ticket != city::ticket || city::selectedLayer.empty ());
     if (ImGui::Button ("Bake preview to floor 0")) {
-        city::request = city::Request { true, 0, 0, city::ticket, 0, false, targetLayer };
+        city::request = city::Request { true, 0, 0, city::ticket, 0, false, city::selectedLayer };
         city::status = "Baking reviewed geometry...";
     }
     ImGui::EndDisabled ();
