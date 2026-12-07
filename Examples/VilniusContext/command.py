@@ -5,7 +5,10 @@ from tapioca.vilnius_preview import preview
 
 
 @tapioca.command(
-    title="Vilnius context", category="Analysis", description="Fetch the Vilnius GIS selection from Vision."
+    title="Vilnius context",
+    category="Analysis",
+    description="Fetch the Vilnius GIS selection from Vision.",
+    runtime="external",
 )
 def run(
     ticket: tapioca.Int = 0,
