@@ -7,6 +7,7 @@
 #include "NativeCommands/SunStudyCommandsSupport.hpp"
 #include "NativeCommands/SunStudyPreparation.hpp"
 #include "NativeCommands/SunStudySampleSetup.hpp"
+#include "NativeCommands/VilniusContextStudy.hpp"
 #include "NativeCommands/SunStudyFollowerDriver.hpp"
 #include "SunStudy/SunStudyOccluders.hpp"
 
@@ -104,6 +105,13 @@ class StartSunStudyCommand : public MainThreadCommand {
         if (receptorRequested || (reuseSource != nullptr && reuseSource->HasReceptor ()))
             reuseSource = nullptr;
         const std::shared_ptr<const Snapshot>& snapshot = captured->snapshot;
+        const auto city = tapioca::vilnius::preview.load ();
+        // A provider refresh need not change Archicad's model stamp. A removed city
+        // is a change too: never seed its old shadows onto a native-only study.
+        if (city || (reuseSource && reuseSource->occluders && reuseSource->occluders->contextSnapshot &&
+                     !reuseSource->occluders->contextSnapshot->meshes.empty () &&
+                     reuseSource->occluders->contextSnapshot->meshes.back ().guid.starts_with ("vilnius:")))
+            reuseSource.reset ();
         SunStudyPreparationTrace trace (snapshot->id);
         if (IsCancelled ())
             return NativeCommandResult::Failure ("sun study preparation cancelled");
@@ -199,8 +207,9 @@ class StartSunStudyCommand : public MainThreadCommand {
         // Per element (= per sampler group), whether its faces are measured.
         const std::vector<uint8_t> sampleMask = roles.SampleMask ();
 
-        const auto occluderParts =
-            PrepareSunStudyOccluders (snapshot, roles, reuseSource.get (), [this] { return IsCancelled (); });
+        const auto cancelled = [this] { return IsCancelled (); };
+        const auto occluderParts = tapioca::vilnius::WithCityCasters (
+            PrepareSunStudyOccluders (snapshot, roles, reuseSource.get (), cancelled), city, snapshot->id, cancelled);
         if (occluderParts == nullptr)
             return NativeCommandResult::Failure ("sun study occluder preparation cancelled or invalid");
         const auto& occluders = occluderParts->analysis;
@@ -279,6 +288,8 @@ class StartSunStudyCommand : public MainThreadCommand {
 
         evp::sunstudy::StudyInputs inputs;
         inputs.geometryVersion = snapshot->id;
+        if (city)
+            inputs.geometryVersion ^= uint64_t (city->ticket) * 0x9e3779b97f4a7c15ULL;
         inputs.sunVersion = record->series.Version ();
         inputs.gridVersion = gridVersion;
         if (std::string why;

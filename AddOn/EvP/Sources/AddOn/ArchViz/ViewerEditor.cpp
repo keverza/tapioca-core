@@ -23,6 +23,7 @@
 #include "ArchViz/SurfaceTakeoffLayer.hpp"
 #include "ArchViz/ViewportCursor.hpp"
 #include "ArchViz/ViewerSceneLayers.hpp"
+#include "ArchViz/VilniusContext.hpp"
 #include "Geometry/SurfaceTakeoffController.hpp"
 #include "AddOnCommands.hpp"
 #include "Python/MainThreadGate.hpp"
@@ -207,6 +208,7 @@ bool Refresh ()
     // whether or not an editor workflow holds the input.
     diagrammodel::Follow ();
     FollowSurfaceTakeoff ();
+    FollowVilniusContextRequest ();
     if (!Active ())
         viewportcursor::FollowHudTextFocus ();
     const auto state = guesttext::HudState ();

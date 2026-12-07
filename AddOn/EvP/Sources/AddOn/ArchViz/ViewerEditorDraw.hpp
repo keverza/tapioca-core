@@ -5,6 +5,7 @@
 // device. No attach to, snapshot of, or retained resource from Archicad is used.
 #include "ArchViz/Dxgi/GuestGpu.hpp"
 #include "ArchViz/ViewerEditor.hpp"
+#include "ArchViz/VilniusContext.hpp"
 
 namespace geomsrv::archviz {
 class DiligentScene;
@@ -35,6 +36,9 @@ class ViewerEditorDraw {
     dxgi::guestgpu::Content scene_, hud_, surface_;
     std::vector<dxgi::guestgpu::Page> pages_, hudPages_, surfacePages_;
     std::shared_ptr<const vieweredit::SurfaceHighlight> uploadedSurface_;
+    std::shared_ptr<const tapioca::vilnius::Preview> uploadedCity_;
+    dxgi::guestgpu::Content city_;
+    std::vector<dxgi::guestgpu::Page> cityPages_;
     Diligent::RefCntAutoPtr<Diligent::IBuffer> view_, projection_;
     float scale_ = 1;
     float shotScale_ = 0; // Update's screenshotScale, for Draw's highlight widths

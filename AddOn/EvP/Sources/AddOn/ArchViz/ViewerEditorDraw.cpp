@@ -163,7 +163,12 @@ void ViewerEditorDraw::Update (Diligent::IRenderDevice* device, Diligent::IDevic
         surface_ = {};
         surfacePages_.clear ();
     }
-    if (!editorActive && !highlight)
+    if (!tapioca::vilnius::preview.load () && uploadedCity_) {
+        uploadedCity_.reset ();
+        city_ = {};
+        cityPages_.clear ();
+    }
+    if (!editorActive && !highlight && !tapioca::vilnius::preview.load ())
         return;
     const auto stored = StoredEncodingView (target);
     Diligent::ITextureView* bound = stored ? stored.RawPtr () : target;
@@ -219,7 +224,13 @@ bool ViewerEditorDraw::Draw (Diligent::IRenderDevice* device, Diligent::IDeviceC
     const bool uploadHighlight = highlight && highlight != uploadedSurface_;
     if (uploadHighlight && !Upload (device, pipelines_, highlight->scene, surfacePages_, surface_, error))
         return false;
-    if (!ready_ && !highlight)
+    auto city = tapioca::vilnius::preview.load ();
+    if (city && city != uploadedCity_) {
+        if (!Upload (device, pipelines_, city->scene, cityPages_, city_, error))
+            return false;
+        uploadedCity_ = city;
+    }
+    if (!ready_ && !highlight && !city)
         return true;
     if (!Matrix (context, view_, frame.view) || !Matrix (context, projection_, frame.projection)) {
         error = "Viewer editor camera upload failed";
@@ -227,6 +238,11 @@ bool ViewerEditorDraw::Draw (Diligent::IRenderDevice* device, Diligent::IDeviceC
     }
     const float constants[] = { float (frame.width), float (frame.height), scale_, 0.00001f };
     gpu::DrawStats stats;
+    if (city) {
+        gpu::BindCamera (pipelines_, cityPages_, view_, projection_);
+        gpu::Draw (context, pipelines_, cityPages_, city_, constants, true, scale_, stats, {}, true);
+        gpu::Draw (context, pipelines_, cityPages_, city_, constants, true, scale_, stats);
+    }
     if (highlight) {
         const float pixels = scale_ * (shotScale_ > 0.0f ? shotScale_ : 1.0f);
         const float shotConstants[] = { float (frame.width), float (frame.height), pixels, 0.00001f };
@@ -266,6 +282,9 @@ void ViewerEditorDraw::Clear ()
     surface_ = {};
     surfacePages_.clear ();
     uploadedSurface_.reset ();
+    uploadedCity_.reset ();
+    city_ = {};
+    cityPages_.clear ();
     pages_.clear ();
     hudPages_.clear ();
     view_.Release ();

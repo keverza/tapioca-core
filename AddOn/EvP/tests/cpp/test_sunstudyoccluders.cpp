@@ -1,4 +1,5 @@
 #include "SunStudy/SunStudyOccluders.hpp"
+#include "NativeCommands/VilniusContextStudy.hpp"
 #include "SunStudy/SunStudyKernels.hpp"
 #include "MeshFixtures.hpp"
 
@@ -21,6 +22,26 @@ ElementRoles Roles (const geomsrv::Snapshot& snapshot)
     return kernels::ResolveElementRoles (snapshot, {}, { "context" }, { "ignored" });
 }
 } // namespace
+
+TEST (SunStudyOccluders, VilniusPreviewCastsWithoutBecomingAReceiver)
+{
+    const auto snapshot = Scene ();
+    const auto original = BuildSunStudyOccluders (snapshot, Roles (snapshot));
+    const auto building = evptest::MakeBox ("native-control", 10, 0, 5);
+    auto city = std::make_shared<tapioca::vilnius::Preview> ();
+    auto& object = city->layer.meshes.emplace_back ();
+    object.points = building.vertices;
+    object.indices = building.triangles;
+    city->meshKeys.emplace_back ("Pastatai_3D/123");
+    const auto result = tapioca::vilnius::WithCityCasters (original, city, snapshot.id, [] { return false; });
+    ASSERT_TRUE (result);
+    EXPECT_EQ (original->analysis, result->analysis);
+    EXPECT_EQ (result->context->TriangleCount (), original->context->TriangleCount () + building.TriangleCount ());
+    const double origin[] = { 10.5, 0.5, 0 };
+    const double sun[] = { 0, 0, 1 };
+    EXPECT_FALSE (original->context->Occluded (origin, sun, 0.01, 100));
+    EXPECT_TRUE (result->context->Occluded (origin, sun, 0.01, 100));
+}
 
 TEST (SunStudyOccluders, UnchangedContextSurvivesAnalysisEditsAndReorderedCanonicalGuids)
 {

@@ -419,6 +419,11 @@ BOUNDARY_INCLUDE_EXCEPTIONS = {
     # 3D overlay its prepared copy through the controller.
     ("NativeCommands/OverlayLayerCommands.cpp", "ArchViz/OverlayLayers.hpp"),
     ("NativeCommands/OverlayLayerCommands.cpp", "ArchViz/OverlayController.hpp"),
+    # The source of a bake and the study's additional casters is exactly the
+    # reviewed Vision preview. These adapters consume its immutable geometry.
+    ("NativeCommands/VilniusContextCommands.cpp", "ArchViz/VilniusContext.hpp"),
+    ("NativeCommands/VilniusContextBake.cpp", "ArchViz/VilniusContext.hpp"),
+    ("NativeCommands/VilniusContextStudy.hpp", "ArchViz/VilniusContext.hpp"),
     # Seeded surface takeoff publishes its verified fragments/table through one
     # main-thread adapter. It cannot reach camera, DXGI or renderer internals.
     ("NativeCommands/SurfaceTakeoffCommands.cpp", "ArchViz/SurfaceTakeoffOverlay.hpp"),

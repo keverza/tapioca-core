@@ -8,6 +8,7 @@
 
 #include "APIEnvir.h"
 #include "Preview/PublicationAdmission.hpp"
+#include "ArchViz/VilniusContext.hpp"
 #include "ACAPinc.h"
 
 #include "ResourceIds.hpp"
@@ -184,6 +185,7 @@ static GSErrCode ProjectEventHandler (API_NotifyEventID notifID, Int32 param)
         case APINotify_NewAndReset:
         case APINotify_Open:
             tapioca::preview::PublicationState ().ProjectChanged ();
+            tapioca::vilnius::Reset ();
             geomsrv::ResetTestJobs ();
             geomsrv::ResetSurfaceInspectorState ();
             evp::ResetCommandRolesForProject ();
@@ -218,6 +220,7 @@ static GSErrCode ProjectEventHandler (API_NotifyEventID notifID, Int32 param)
             break;
         case APINotify_Close:
             tapioca::preview::PublicationState ().ProjectChanged ();
+            tapioca::vilnius::Reset ();
             geomsrv::ResetTestJobs ();
             geomsrv::ResetSurfaceInspectorState ();
             evp::ResetCommandRolesForProject ();
@@ -244,6 +247,7 @@ static GSErrCode ProjectEventHandler (API_NotifyEventID notifID, Int32 param)
             break;
         case APINotify_Quit:
             tapioca::preview::PublicationState ().ProjectChanged ();
+            tapioca::vilnius::Reset ();
             geomsrv::ShutdownTestJobs ();
             geomsrv::ResetSurfaceInspectorState ();
             evp::ResetCommandRolesForProject ();

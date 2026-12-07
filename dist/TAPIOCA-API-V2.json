@@ -5,9 +5,9 @@
     "namespace": "Tapioca",
     "schemaDialect": "JSON Schema",
     "counts": {
-      "nativeRegistry": 261,
+      "nativeRegistry": 276,
       "dispatcherLocal": 19,
-      "total": 280
+      "total": 295
     },
     "sources": [
       "AddOn/EvP/Sources/AddOn/NativeCommands/*Commands.cpp",
@@ -104,7 +104,9 @@
             "type": "integer"
           },
           "maxParallel": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 64
           },
           "tmin": {
             "type": "number"
@@ -396,6 +398,41 @@
       }
     },
     {
+      "name": "Tapioca.BakeVilniusContext",
+      "implementation": "native-registry",
+      "inputScheme": {
+        "type": "object",
+        "properties": {
+          "ticket": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "layer": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "ticket",
+          "layer"
+        ],
+        "additionalProperties": false
+      },
+      "outputScheme": {
+        "type": "object",
+        "properties": {
+          "created": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "created"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "Tapioca.BuildSnapshot",
       "implementation": "native-registry",
       "inputScheme": {
@@ -626,7 +663,7 @@
           "surfaceColors": {
             "type": "array",
             "maxItems": 512,
-            "description": "Legacy compatibility input; highlights use the fixed selection color.",
+            "description": "Legacy compatibility input; swatches and outlines use captured surface colors.",
             "items": {
               "type": "integer",
               "minimum": 0,
@@ -759,7 +796,7 @@
               "properties": {
                 "surfaceAttributeIndex": {
                   "type": "integer",
-                  "minimum": 1
+                  "minimum": 0
                 },
                 "name": {
                   "type": "string"
@@ -800,7 +837,7 @@
                 },
                 "surfaceAttributeIndex": {
                   "type": "integer",
-                  "minimum": 1
+                  "minimum": 0
                 },
                 "areaM2": {
                   "type": "number",
@@ -1702,6 +1739,32 @@
       }
     },
     {
+      "name": "Tapioca.CancelExposedSurfaceTakeoff",
+      "implementation": "native-registry",
+      "inputScheme": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "generation": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      },
+      "outputScheme": {
+        "type": "object",
+        "properties": {
+          "cancelled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cancelled"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "Tapioca.CancelRun",
       "implementation": "dispatcher-local",
       "inputScheme": {
@@ -1802,6 +1865,98 @@
       }
     },
     {
+      "name": "Tapioca.CheckWeatherSun",
+      "implementation": "native-registry",
+      "inputScheme": {
+        "type": "object",
+        "properties": {
+          "weatherFile": {
+            "type": "string"
+          },
+          "year": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "weatherFile"
+        ]
+      },
+      "outputScheme": {
+        "type": "object",
+        "properties": {
+          "station": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "records": {
+            "type": "integer"
+          },
+          "leapDayRecordsDropped": {
+            "type": "integer"
+          },
+          "captured": {
+            "type": "integer"
+          },
+          "failedSunCalls": {
+            "type": "integer"
+          },
+          "compared": {
+            "type": "integer"
+          },
+          "meanDeg": {
+            "type": "number"
+          },
+          "maxDeg": {
+            "type": "number"
+          },
+          "accepted": {
+            "type": "boolean"
+          },
+          "bestTurnDeg": {
+            "type": "number"
+          },
+          "turnSpreadDeg": {
+            "type": "number"
+          },
+          "latitude": {
+            "type": "number"
+          },
+          "longitude": {
+            "type": "number"
+          },
+          "altitude": {
+            "type": "number"
+          },
+          "northRad": {
+            "type": "number"
+          },
+          "timeZoneInMinutes": {
+            "type": "integer"
+          },
+          "projectSumTime": {
+            "type": "boolean"
+          },
+          "stationOffsetHours": {
+            "type": "number"
+          },
+          "assumedRotationRad": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "records",
+          "compared",
+          "meanDeg",
+          "maxDeg",
+          "accepted"
+        ]
+      }
+    },
+    {
       "name": "Tapioca.ClearDiligentTextLabels",
       "implementation": "native-registry",
       "inputScheme": {
@@ -1828,8 +1983,13 @@
       "implementation": "native-registry",
       "inputScheme": {
         "type": "object",
-        "properties": {},
-        "additionalProperties": false
+        "additionalProperties": false,
+        "properties": {
+          "generation": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
       },
       "outputScheme": {
         "type": "object",
@@ -2113,11 +2273,26 @@
           "base": {
             "type": "number"
           },
+          "bases": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "number"
+            }
+          },
           "floorInd": {
             "type": "integer"
           },
           "height": {
             "type": "number"
+          },
+          "heights": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "number",
+              "exclusiveMinimum": 0
+            }
           },
           "layer": {
             "type": "string"
@@ -2918,6 +3093,9 @@
           },
           "layer": {
             "type": "string"
+          },
+          "absoluteBase": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false,
@@ -4381,7 +4559,8 @@
               "rectangle",
               "polygon",
               "ellipse",
-              "mirror"
+              "mirror",
+              "trim"
             ]
           },
           "gizmo": {
@@ -8359,6 +8538,93 @@
             ]
           }
         }
+      }
+    },
+    {
+      "name": "Tapioca.GetElementClimate",
+      "implementation": "native-registry",
+      "inputScheme": {
+        "type": "object",
+        "properties": {
+          "studyId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "studyId"
+        ],
+        "additionalProperties": false
+      },
+      "outputScheme": {
+        "type": "object",
+        "properties": {
+          "studyId": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "year": {
+            "type": "integer"
+          },
+          "luxThreshold": {
+            "type": "number"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "station": {
+            "type": "string"
+          },
+          "skyModel": {
+            "type": "string"
+          },
+          "comfortModel": {
+            "type": "string"
+          },
+          "elementMonths": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "guid": {
+                  "type": "string"
+                },
+                "month": {
+                  "type": "integer"
+                },
+                "irradiationKwhM2": {
+                  "type": "number"
+                },
+                "luxHours": {
+                  "type": "number"
+                },
+                "noStressHours": {
+                  "type": "number"
+                },
+                "comfortValidHours": {
+                  "type": "number"
+                },
+                "comfortClampedHours": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "guid",
+                "month"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "studyId",
+          "sha256",
+          "year",
+          "luxThreshold",
+          "ready"
+        ],
+        "additionalProperties": false
       }
     },
     {
@@ -12982,13 +13248,19 @@
                 },
                 "guid": {
                   "type": "string"
+                },
+                "rgba": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
                 }
               },
               "additionalProperties": false,
               "required": [
                 "surfaceAttributeIndex",
                 "name",
-                "guid"
+                "guid",
+                "rgba"
               ]
             }
           }
@@ -13120,6 +13392,17 @@
           },
           "packed": {
             "type": "boolean"
+          },
+          "includeCells": {
+            "type": "boolean"
+          },
+          "classEdges": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 16,
+            "items": {
+              "type": "number"
+            }
           }
         },
         "additionalProperties": false
@@ -13192,6 +13475,63 @@
           },
           "atlasReason": {
             "type": "string"
+          },
+          "cellDomain": {
+            "type": "string"
+          },
+          "areas": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "cellOwners": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "cellGroups": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "cellColumns": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "cellRows": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "classAreas": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "classCounts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "evaluatedArea": {
+            "type": "number"
+          },
+          "unclassifiedSamples": {
+            "type": "integer"
+          },
+          "receptorHeight": {
+            "type": "number"
+          },
+          "receptorUnavailableArea": {
+            "type": "number"
           },
           "positionsPacked": {
             "type": "string"
@@ -13800,6 +14140,56 @@
           "computedSunDirZ",
           "computedAzimuthDeg",
           "computedAltitudeDeg"
+        ]
+      }
+    },
+    {
+      "name": "Tapioca.GetVilniusProjectSite",
+      "implementation": "native-registry",
+      "inputScheme": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputScheme": {
+        "type": "object",
+        "properties": {
+          "survey": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            },
+            "minItems": 12,
+            "maxItems": 12
+          },
+          "crs": {
+            "type": "string"
+          },
+          "lon": {
+            "type": "number"
+          },
+          "lat": {
+            "type": "number"
+          },
+          "north": {
+            "type": "number"
+          },
+          "altitude": {
+            "type": "number"
+          },
+          "floorZ": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "survey",
+          "crs",
+          "lon",
+          "lat",
+          "north",
+          "altitude",
+          "floorZ"
         ]
       }
     },
@@ -22502,6 +22892,7 @@
                       "view-study-stepped",
                       "daylight-autonomy",
                       "annual-sun-exposure",
+                      "planting-light-classes",
                       "glare-stepped",
                       "shade-benefit-stepped",
                       "solar-irradiation-low",
@@ -24208,6 +24599,62 @@
       }
     },
     {
+      "name": "Tapioca.PollExposedSurfaceTakeoff",
+      "implementation": "native-registry",
+      "inputScheme": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "outputScheme": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "enum": [
+              "empty",
+              "pending",
+              "current",
+              "stale",
+              "refused",
+              "cancelled"
+            ]
+          },
+          "generation": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "error": {
+            "type": "string"
+          },
+          "hasLastGood": {
+            "type": "boolean"
+          },
+          "lastGoodGeneration": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "lastGoodSnapshotId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "lastGoodCaptureStamp": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "lastGoodResult": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "state",
+          "generation",
+          "error",
+          "hasLastGood"
+        ]
+      }
+    },
+    {
       "name": "Tapioca.PollSelectionPrompt",
       "implementation": "dispatcher-local",
       "inputScheme": {
@@ -24234,6 +24681,123 @@
           "cancelled",
           "active"
         ]
+      }
+    },
+    {
+      "name": "Tapioca.PrepareExposedSurfaceTakeoff",
+      "implementation": "native-registry",
+      "inputScheme": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "regionMode": {
+            "enum": [
+              "seededFacade",
+              "allWallFaces",
+              "allElementFaces"
+            ]
+          },
+          "coverPolicy": {
+            "enum": [
+              "constructionWithOpenings",
+              "construction",
+              "wallsSlabsBeams",
+              "slabs",
+              "wallsSlabs",
+              "extraOnly"
+            ]
+          },
+          "extraCoverGuids": {
+            "type": "array",
+            "maxItems": 128,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 38
+            }
+          },
+          "surfaceNames": {
+            "type": "array",
+            "maxItems": 512,
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "regionMode",
+          "coverPolicy",
+          "extraCoverGuids",
+          "surfaceNames"
+        ]
+      },
+      "outputScheme": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "snapshotId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "captureStamp": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "regionMode": {
+            "enum": [
+              "seededFacade",
+              "allWallFaces",
+              "allElementFaces"
+            ]
+          },
+          "targetGuids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/guid"
+            }
+          },
+          "coverGuids": {
+            "type": "array",
+            "maxItems": 128,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/guid"
+            }
+          },
+          "coverScopeId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "surfaceAttributeIndices": {
+            "type": "array",
+            "maxItems": 512,
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "required": [
+          "snapshotId",
+          "captureStamp",
+          "regionMode",
+          "targetGuids",
+          "coverGuids",
+          "coverScopeId",
+          "surfaceAttributeIndices"
+        ],
+        "$defs": {
+          "guid": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 38
+          }
+        }
       }
     },
     {
@@ -25394,6 +25958,197 @@
       }
     },
     {
+      "name": "Tapioca.PublishExposedSurfaceTakeoff",
+      "implementation": "native-registry",
+      "inputScheme": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "generation": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "generation"
+        ]
+      },
+      "outputScheme": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "overlayPublished": {
+            "const": true
+          },
+          "generation": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "snapshotId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "captureStamp": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "result": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "overlayPublished",
+          "generation",
+          "snapshotId",
+          "captureStamp",
+          "result"
+        ]
+      }
+    },
+    {
+      "name": "Tapioca.PublishVilniusContext",
+      "implementation": "native-registry",
+      "inputScheme": {
+        "type": "object",
+        "properties": {
+          "ticket": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "layer": {
+            "type": "string",
+            "enum": [
+              "Vilnius context"
+            ]
+          },
+          "solid": {
+            "type": "boolean"
+          },
+          "meshes": {
+            "type": "array",
+            "maxItems": 4000,
+            "items": {
+              "type": "object",
+              "properties": {
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "indices": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "color": {
+                  "$ref": "#Color"
+                },
+                "style": {
+                  "type": "object",
+                  "properties": {
+                    "shading": {
+                      "type": "string",
+                      "enum": [
+                        "lit"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "shading"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "points",
+                "indices",
+                "color",
+                "style"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "polylines": {
+            "type": "array",
+            "maxItems": 10000,
+            "items": {
+              "type": "object",
+              "properties": {
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "closed": {
+                  "type": "boolean"
+                },
+                "color": {
+                  "$ref": "#Color"
+                },
+                "occlusion": {
+                  "type": "string",
+                  "enum": [
+                    "hide"
+                  ]
+                }
+              },
+              "required": [
+                "points",
+                "closed",
+                "color",
+                "occlusion"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "meshKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ringKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "eligible": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "summary": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ticket",
+          "layer",
+          "solid",
+          "meshes",
+          "polylines",
+          "meshKeys",
+          "ringKeys",
+          "eligible",
+          "summary"
+        ]
+      },
+      "outputScheme": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "Tapioca.Query",
       "implementation": "native-registry",
       "inputScheme": {
@@ -25864,6 +26619,31 @@
       }
     },
     {
+      "name": "Tapioca.ReportVilniusContext",
+      "implementation": "native-registry",
+      "inputScheme": {
+        "type": "object",
+        "properties": {
+          "ticket": {
+            "type": "integer"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "ticket",
+          "message"
+        ]
+      },
+      "outputScheme": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "Tapioca.RequestHostGeometry",
       "implementation": "native-registry",
       "inputScheme": {
@@ -26288,6 +27068,49 @@
           "generation",
           "title"
         ]
+      }
+    },
+    {
+      "name": "Tapioca.RunElementClimate",
+      "implementation": "native-registry",
+      "inputScheme": {
+        "type": "object",
+        "properties": {
+          "studyId": {
+            "type": "string"
+          },
+          "weatherFile": {
+            "type": "string"
+          },
+          "year": {
+            "type": "integer"
+          },
+          "luxThreshold": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "studyId",
+          "weatherFile"
+        ],
+        "additionalProperties": false
+      },
+      "outputScheme": {
+        "type": "object",
+        "properties": {
+          "studyId": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "studyId",
+          "sha256"
+        ],
+        "additionalProperties": false
       }
     },
     {
@@ -28112,6 +28935,10 @@
               "always"
             ]
           },
+          "solid": {
+            "type": "boolean",
+            "description": "3D only: meshes share depth with other solid layers, hiding each other and their lines while retaining host occlusion. Defaults to false; does not change planar draw order."
+          },
           "font": {
             "type": "string",
             "minLength": 1,
@@ -28444,6 +29271,7 @@
                         "view-study-stepped",
                         "daylight-autonomy",
                         "annual-sun-exposure",
+                        "planting-light-classes",
                         "glare-stepped",
                         "shade-benefit-stepped",
                         "solar-irradiation-low",
@@ -28933,6 +29761,7 @@
                         "view-study-stepped",
                         "daylight-autonomy",
                         "annual-sun-exposure",
+                        "planting-light-classes",
                         "glare-stepped",
                         "shade-benefit-stepped",
                         "solar-irradiation-low",
@@ -29496,6 +30325,7 @@
                               "view-study-stepped",
                               "daylight-autonomy",
                               "annual-sun-exposure",
+                              "planting-light-classes",
                               "glare-stepped",
                               "shade-benefit-stepped",
                               "solar-irradiation-low",
@@ -30527,6 +31357,60 @@
       }
     },
     {
+      "name": "Tapioca.StartCapturedExposedSurfaceTakeoff",
+      "implementation": "native-registry",
+      "inputScheme": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "regionMode": {
+            "enum": [
+              "allWallFaces",
+              "allElementFaces"
+            ]
+          },
+          "sceneSnapshotId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "sceneCaptureStamp": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "regionMode"
+        ]
+      },
+      "outputScheme": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "const": "pending"
+          },
+          "generation": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "snapshotId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "captureStamp": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "state",
+          "generation",
+          "snapshotId",
+          "captureStamp"
+        ]
+      }
+    },
+    {
       "name": "Tapioca.StartDiligentCapture",
       "implementation": "native-registry",
       "inputScheme": {
@@ -30834,6 +31718,275 @@
       }
     },
     {
+      "name": "Tapioca.StartExposedSurfaceTakeoff",
+      "implementation": "native-registry",
+      "inputScheme": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "snapshotId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "captureStamp": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "targetGuids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 38
+            }
+          },
+          "coverGuids": {
+            "type": "array",
+            "maxItems": 128,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 38
+            }
+          },
+          "coverScopeId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "contactToleranceM": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 0.001
+          },
+          "regionMode": {
+            "type": "string",
+            "enum": [
+              "seededFacade",
+              "allWallFaces",
+              "allElementFaces"
+            ]
+          },
+          "seeds": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "guid": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 38
+                },
+                "point": {
+                  "$ref": "#/$defs/vector"
+                },
+                "normal": {
+                  "$ref": "#/$defs/vector"
+                }
+              },
+              "required": [
+                "guid",
+                "point",
+                "normal"
+              ]
+            }
+          },
+          "surfaceAttributeIndices": {
+            "type": "array",
+            "maxItems": 512,
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "surfaceColors": {
+            "type": "array",
+            "maxItems": 512,
+            "description": "Legacy compatibility input; swatches and outlines use captured surface colors.",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          },
+          "publishOverlay": {
+            "type": "boolean"
+          },
+          "compareNative": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "snapshotId",
+          "captureStamp",
+          "targetGuids",
+          "coverGuids",
+          "coverScopeId",
+          "seeds",
+          "surfaceAttributeIndices",
+          "publishOverlay",
+          "compareNative"
+        ],
+        "$defs": {
+          "vector": {
+            "type": "array",
+            "minItems": 3,
+            "maxItems": 3,
+            "items": {
+              "type": "number"
+            }
+          }
+        }
+      },
+      "outputScheme": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "const": "pending"
+          },
+          "generation": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "snapshotId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "captureStamp": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "state",
+          "generation",
+          "snapshotId",
+          "captureStamp"
+        ]
+      }
+    },
+    {
+      "name": "Tapioca.StartSeededExposedSurfaceTakeoff",
+      "implementation": "native-registry",
+      "inputScheme": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "snapshotId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "captureStamp": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "regionMode": {
+            "const": "seededFacade"
+          },
+          "seedCount": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8
+          },
+          "targetGuids": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 64,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/guid"
+            }
+          },
+          "coverGuids": {
+            "type": "array",
+            "maxItems": 128,
+            "uniqueItems": true,
+            "items": {
+              "$ref": "#/$defs/guid"
+            }
+          },
+          "coverScopeId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "surfaceAttributeIndices": {
+            "type": "array",
+            "maxItems": 512,
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "contactToleranceM": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 0.001
+          },
+          "compareNative": {
+            "type": "boolean"
+          },
+          "cancelWithRun": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "snapshotId",
+          "captureStamp",
+          "regionMode",
+          "seedCount",
+          "targetGuids",
+          "coverGuids",
+          "coverScopeId",
+          "surfaceAttributeIndices",
+          "compareNative"
+        ],
+        "$defs": {
+          "guid": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 38
+          }
+        }
+      },
+      "outputScheme": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "const": "pending"
+          },
+          "generation": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "snapshotId": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "captureStamp": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "state",
+          "generation",
+          "snapshotId",
+          "captureStamp"
+        ]
+      }
+    },
+    {
       "name": "Tapioca.StartServer",
       "implementation": "dispatcher-local",
       "inputScheme": {
@@ -30992,6 +32145,30 @@
           "clipRadius": {
             "type": "number",
             "minimum": 0
+          },
+          "receptorHeight": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "receptorNormal": {
+            "type": "string",
+            "enum": [
+              "up",
+              "surface"
+            ]
+          },
+          "receptorArea": {
+            "type": "string",
+            "enum": [
+              "plan",
+              "surface"
+            ]
+          },
+          "receptorMinHostUp": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "maximum": 1
           }
         },
         "additionalProperties": false
@@ -31061,6 +32238,30 @@
           },
           "atlasFaces": {
             "type": "integer"
+          },
+          "receptorHeight": {
+            "type": "number"
+          },
+          "receptorCount": {
+            "type": "integer"
+          },
+          "receptorAvailable": {
+            "type": "integer"
+          },
+          "receptorSteepHost": {
+            "type": "integer"
+          },
+          "receptorBlocked": {
+            "type": "integer"
+          },
+          "receptorInvalidHost": {
+            "type": "integer"
+          },
+          "receptorAvailableArea": {
+            "type": "number"
+          },
+          "receptorUnavailableArea": {
+            "type": "number"
           },
           "domain": {
             "type": "string"
@@ -31356,6 +32557,12 @@
           },
           "preparationError": {
             "type": "string"
+          },
+          "limitsReport": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "additionalProperties": false,
@@ -31930,6 +33137,62 @@
           "workerBusy"
         ],
         "additionalProperties": false
+      }
+    },
+    {
+      "name": "Tapioca.TestRoleStore",
+      "implementation": "native-registry",
+      "inputScheme": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "store": {
+            "enum": [
+              "selection",
+              "camera"
+            ]
+          },
+          "owner": {
+            "type": "string",
+            "minLength": 1
+          },
+          "role": {
+            "type": "string",
+            "minLength": 1
+          },
+          "value": {
+            "type": "string"
+          },
+          "projectReset": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "store",
+          "owner",
+          "role"
+        ]
+      },
+      "outputScheme": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "owner": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "owner",
+          "role",
+          "count"
+        ]
       }
     },
     {

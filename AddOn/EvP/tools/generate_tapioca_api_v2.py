@@ -276,7 +276,9 @@ from typing import Any
 # SurfaceTakeoffCommands.cpp, whose lane did not raise the count (2026-10-17).
 # 262 -> 260 for RE51.D2 (2026-11-01): +1 SetViewerBackend, -3 for the retired
 # RE51.D1 D3D12 feasibility probe (Start/State/Stop).
-EXPECTED_REGISTRY_COMMANDS = 261
+# Eleven pre-existing climate, role-store and surface-takeoff verbs since the
+# last export, plus four for Vilnius project alignment, preview, status and bake.
+EXPECTED_REGISTRY_COMMANDS = 276
 EXPECTED_LOCAL_COMMANDS = 19
 # 232 -> 233 with the same verb. The registry constant above was raised when
 # RequestHostGeometry was added and this one was not, which the generator only
@@ -302,10 +304,10 @@ EXPECTED_LOCAL_COMMANDS = 19
 # stale registry verb; 271 -> 273 with VirtualEditor and EditorState, 273 -> 279 with
 # the same six live-test adapters, 279 -> 281 with the two exterior-surface takeoff
 # verbs, 281 -> 279 with RE51.D2's SetViewerBackend and the retired D1 probe's three.
-EXPECTED_TOTAL_COMMANDS = 280
+EXPECTED_TOTAL_COMMANDS = EXPECTED_REGISTRY_COMMANDS + EXPECTED_LOCAL_COMMANDS
 
 RAW_JSON_PATTERN = r'R"json\((.*?)\)json"'
-SCHEMA_EXPRESSION_PATTERN = r'(?:R"json\(.*?\)json"|[A-Za-z_]\w*)'
+SCHEMA_EXPRESSION_PATTERN = r'(?:R"json\(.*?\)json"|[A-Za-z_]\w*(?:\s*\(\s*\))?)'
 REGISTRATION_PATTERN = re.compile(
     rf'\{{\s*"(?P<name>[A-Za-z0-9]+)"\s*,\s*'
     rf"&MakeRegisteredNativeCommand<[^>]+>\s*,\s*(?:true|false)\s*,\s*"
@@ -394,10 +396,20 @@ def _resolve_schema(expression: str, constants: dict[str, str], label: str) -> d
 def extract_registry_commands(native_dir: Path) -> list[Command]:
     commands: list[Command] = []
     discovered_names: list[str] = []
-    for path in sorted(native_dir.glob("*Commands.cpp")):
-        source = join_adjacent_json_literals(path.read_text(encoding="utf-8"))
+    sources = {
+        path: join_adjacent_json_literals(path.read_text(encoding="utf-8"))
+        for path in sorted(native_dir.glob("*Commands.cpp"))
+    }
+    # A shared schema accessor returns a literal from its defining translation unit.
+    getters = {}
+    for path, source in sources.items():
+        local = _constants(source, path)
+        for name, constant in re.findall(r"const char\*\s+(\w+Schema)\s*\(\s*\)\s*\{\s*return (\w+);\s*}", source):
+            if constant in local:
+                getters[name + " ()"] = local[constant]
+    for path, source in sources.items():
         discovered_names.extend(REGISTRY_NAME_PATTERN.findall(source))
-        constants = _constants(source, path)
+        constants = {**getters, **_constants(source, path)}
         for match in REGISTRATION_PATTERN.finditer(source):
             name = match.group("name")
             commands.append(

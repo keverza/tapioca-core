@@ -69,6 +69,7 @@
 #include "NativeCommands/PlanOverlayCommands.hpp"
 #include "NativeCommands/PlanTrackCommands.hpp"
 #include "NativeCommands/PointCloudCommands.hpp"
+#include "NativeCommands/VilniusContextCommands.hpp"
 #include "NativeCommands/PreviewCommands.hpp"
 #include "NativeCommands/ProjectCommands.hpp"
 #include "NativeCommands/QueryCommands.hpp"
@@ -161,6 +162,7 @@ constexpr DomainRegistrationProvider domainProviders[] = {
     &GetGraphCaptureCommandRegistrations,
     &GetGateDiagnosticCommandRegistrations,
     &GetPointCloudCommandRegistrations,
+    &GetVilniusContextCommandRegistrations,
     &GetViewerSyncCommandRegistrations,
     &GetViewerGpuStateCommandRegistrations,
     &GetViewerInjectionCommandRegistrations,
