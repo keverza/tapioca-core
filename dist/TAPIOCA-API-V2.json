@@ -424,6 +424,10 @@
           "created": {
             "type": "integer",
             "minimum": 0
+          },
+          "triangleFallbacks": {
+            "type": "integer",
+            "minimum": 0
           }
         },
         "required": [
@@ -26123,6 +26127,35 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 1
+            }
+          },
+          "bakeFaces": {
+            "type": "array",
+            "maxItems": 4000,
+            "items": {
+              "type": "object",
+              "properties": {
+                "sizes": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 3,
+                    "maximum": 128
+                  }
+                },
+                "indices": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "required": [
+                "sizes",
+                "indices"
+              ],
+              "additionalProperties": false
             }
           },
           "summary": {

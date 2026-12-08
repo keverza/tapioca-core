@@ -26,6 +26,8 @@ def run(
         if bake:
             result = tapioca.call("Tapioca.BakeVilniusContext", {"ticket": ticket, "layer": layer}).data
             message = f"Created {result['created']} elements on {layer}, floor 0. Preview cleared."
+            if result.get("triangleFallbacks"):
+                message += f" {result['triangleFallbacks']} Morphs kept triangles where Archicad rejected merged faces."
         else:
             site = tapioca.call("Tapioca.GetVilniusProjectSite").data
             data = preview(site, radius, mask, parcels, height_offset)

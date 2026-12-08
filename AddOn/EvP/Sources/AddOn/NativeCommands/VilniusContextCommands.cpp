@@ -10,6 +10,29 @@
 namespace geomsrv {
 namespace {
 namespace city = tapioca::vilnius;
+bool ReadMorphContours (const GS::ObjectState& item, const archviz::overlaylayers::Mesh& mesh,
+                        city::MorphContours& contours)
+{
+    GS::Array<GS::Int32> sizes, indices;
+    if (!item.Get ("sizes", sizes) || !item.Get ("indices", indices) || indices.GetSize () > mesh.indices.size ())
+        return false;
+    size_t offset = 0;
+    for (const auto size : sizes) {
+        if (size < 3 || size > 128 || size_t (size) > indices.GetSize () - offset)
+            return false;
+        contours.sizes.push_back (size);
+        offset += size;
+    }
+    if (offset != indices.GetSize ())
+        return false;
+    for (const auto index : indices) {
+        if (index < 0 || size_t (index) >= mesh.points.size () / 3)
+            return false;
+        contours.indices.push_back (index);
+    }
+    return true;
+}
+
 std::vector<std::string> BakeLayers ()
 {
     GS::Array<API_Attribute> attributes;
@@ -78,19 +101,32 @@ class Publish : public MainThreadCommand {
             return NativeCommandResult::Failure (GS::UniString (error.c_str (), CC_UTF8));
         GS::Array<GS::UniString> meshes, rings;
         GS::Array<GS::Int32> eligible;
+        GS::Array<GS::ObjectState> bakeFaces;
         params.Get ("meshKeys", meshes);
         params.Get ("ringKeys", rings);
         params.Get ("eligible", eligible);
         if (meshes.GetSize () != value->layer.meshes.size () || rings.GetSize () != value->layer.polylines.size () ||
             eligible.GetSize () != meshes.GetSize ())
             return NativeCommandResult::Failure ("Incomplete source identities.");
+        const bool hasBakeFaces = params.Contains ("bakeFaces");
+        if (hasBakeFaces && (!params.Get ("bakeFaces", bakeFaces) || bakeFaces.GetSize () != meshes.GetSize ()))
+            return NativeCommandResult::Failure ("Bake contours must correspond to the preview meshes.");
         auto allMeshes = std::move (value->layer.meshes);
         auto allLines = std::move (value->layer.polylines);
         for (UIndex i = 0; i < meshes.GetSize (); ++i) {
+            const auto& mesh = allMeshes[i];
+            if (mesh.indices.empty () || mesh.indices.size () % 3 != 0 || mesh.points.size () % 3 != 0 ||
+                std::any_of (mesh.indices.begin (), mesh.indices.end (),
+                             [&mesh] (auto index) { return index >= mesh.points.size () / 3; }))
+                return NativeCommandResult::Failure ("Invalid triangle mesh for Vilnius context.");
+            city::MorphContours contours;
+            if (hasBakeFaces && !ReadMorphContours (bakeFaces[i], mesh, contours))
+                return NativeCommandResult::Failure ("Invalid bake contours for Vilnius context.");
             std::string key = meshes[i].ToCStr (0, MaxUSize, CC_UTF8).Get ();
             if (!VilniusElementExists (key)) {
                 value->meshKeys.push_back (std::move (key));
                 value->bakeMesh.push_back (eligible[i] == 1);
+                value->bakeContours.push_back (std::move (contours));
                 value->layer.meshes.push_back (std::move (allMeshes[i]));
             }
         }
@@ -135,17 +171,18 @@ class Report : public MainThreadCommand {
 };
 
 constexpr const char empty[] = R"json({"type":"object","properties":{},"additionalProperties":false})json";
-const NativeCommandRegistration commands
-    [] = { { "GetVilniusProjectSite", &MakeRegisteredNativeCommand<Site>, false, empty,
-             R"json({"type":"object","properties":{"survey":{"type":"array","items":{"type":"number"},"minItems":12,"maxItems":12},"crs":{"type":"string"},"lon":{"type":"number"},"lat":{"type":"number"},"north":{"type":"number"},"altitude":{"type":"number"},"floorZ":{"type":"number"}},"additionalProperties":false,"required":["survey","crs","lon","lat","north","altitude","floorZ"]})json" },
-           { "PublishVilniusContext", &MakeRegisteredNativeCommand<Publish>, false,
-             R"json({"type":"object","properties":{"ticket":{"type":"integer","minimum":1},"layer":{"type":"string","enum":["Vilnius context"]},"solid":{"type":"boolean"},"meshes":{"type":"array","maxItems":4000,"items":{"type":"object","properties":{"points":{"type":"array","items":{"type":"number"}},"indices":{"type":"array","items":{"type":"integer","minimum":0}},"color":{"$ref":"#Color"},"style":{"type":"object","properties":{"shading":{"type":"string","enum":["lit"]}},"required":["shading"],"additionalProperties":false}},"required":["points","indices","color","style"],"additionalProperties":false}},"polylines":{"type":"array","maxItems":10000,"items":{"type":"object","properties":{"points":{"type":"array","items":{"type":"number"}},"closed":{"type":"boolean"},"color":{"$ref":"#Color"},"occlusion":{"type":"string","enum":["hide"]}},"required":["points","closed","color","occlusion"],"additionalProperties":false}},"meshKeys":{"type":"array","items":{"type":"string"}},"ringKeys":{"type":"array","items":{"type":"string"}},"eligible":{"type":"array","items":{"type":"integer","minimum":0,"maximum":1}},"summary":{"type":"string"}},"additionalProperties":false,"required":["ticket","layer","solid","meshes","polylines","meshKeys","ringKeys","eligible","summary"]})json", empty },
-           { "ReportVilniusContext", &MakeRegisteredNativeCommand<Report>, false,
-             R"json({"type":"object","properties":{"ticket":{"type":"integer"},"message":{"type":"string"}},"additionalProperties":false,"required":["ticket","message"]})json",
-             empty },
-           { "BakeVilniusContext", &MakeRegisteredNativeCommand<VilniusContextBake>, false,
-             R"json({"type":"object","properties":{"ticket":{"type":"integer","minimum":1},"layer":{"type":"string","minLength":1}},"required":["ticket","layer"],"additionalProperties":false})json",
-             R"json({"type":"object","properties":{"created":{"type":"integer","minimum":0}},"required":["created"],"additionalProperties":false})json" } };
+const NativeCommandRegistration
+    commands
+        [] = { { "GetVilniusProjectSite", &MakeRegisteredNativeCommand<Site>, false, empty,
+                 R"json({"type":"object","properties":{"survey":{"type":"array","items":{"type":"number"},"minItems":12,"maxItems":12},"crs":{"type":"string"},"lon":{"type":"number"},"lat":{"type":"number"},"north":{"type":"number"},"altitude":{"type":"number"},"floorZ":{"type":"number"}},"additionalProperties":false,"required":["survey","crs","lon","lat","north","altitude","floorZ"]})json" },
+               { "PublishVilniusContext", &MakeRegisteredNativeCommand<Publish>, false,
+                 R"json({"type":"object","properties":{"ticket":{"type":"integer","minimum":1},"layer":{"type":"string","enum":["Vilnius context"]},"solid":{"type":"boolean"},"meshes":{"type":"array","maxItems":4000,"items":{"type":"object","properties":{"points":{"type":"array","items":{"type":"number"}},"indices":{"type":"array","items":{"type":"integer","minimum":0}},"color":{"$ref":"#Color"},"style":{"type":"object","properties":{"shading":{"type":"string","enum":["lit"]}},"required":["shading"],"additionalProperties":false}},"required":["points","indices","color","style"],"additionalProperties":false}},"polylines":{"type":"array","maxItems":10000,"items":{"type":"object","properties":{"points":{"type":"array","items":{"type":"number"}},"closed":{"type":"boolean"},"color":{"$ref":"#Color"},"occlusion":{"type":"string","enum":["hide"]}},"required":["points","closed","color","occlusion"],"additionalProperties":false}},"meshKeys":{"type":"array","items":{"type":"string"}},"ringKeys":{"type":"array","items":{"type":"string"}},"eligible":{"type":"array","items":{"type":"integer","minimum":0,"maximum":1}},"bakeFaces":{"type":"array","maxItems":4000,"items":{"type":"object","properties":{"sizes":{"type":"array","items":{"type":"integer","minimum":3,"maximum":128}},"indices":{"type":"array","items":{"type":"integer","minimum":0}}},"required":["sizes","indices"],"additionalProperties":false}},"summary":{"type":"string"}},"additionalProperties":false,"required":["ticket","layer","solid","meshes","polylines","meshKeys","ringKeys","eligible","summary"]})json",
+                 empty },
+               { "ReportVilniusContext", &MakeRegisteredNativeCommand<Report>, false,
+                 R"json({"type":"object","properties":{"ticket":{"type":"integer"},"message":{"type":"string"}},"additionalProperties":false,"required":["ticket","message"]})json",
+                 empty },
+               { "BakeVilniusContext", &MakeRegisteredNativeCommand<VilniusContextBake>,
+                 false, R"json({"type":"object","properties":{"ticket":{"type":"integer","minimum":1},"layer":{"type":"string","minLength":1}},"required":["ticket","layer"],"additionalProperties":false})json", R"json({"type":"object","properties":{"created":{"type":"integer","minimum":0},"triangleFallbacks":{"type":"integer","minimum":0}},"required":["created"],"additionalProperties":false})json" } };
 } // namespace
 
 NativeCommandRegistrations GetVilniusContextCommandRegistrations ()

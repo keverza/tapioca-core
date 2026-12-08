@@ -5,6 +5,7 @@
 #include "Preview/PublicationAdmission.hpp"
 #include <algorithm>
 #include <map>
+#include <span>
 
 namespace geomsrv {
 namespace {
@@ -30,7 +31,8 @@ bool VilniusElementExists (const std::string& key)
 }
 
 namespace {
-GSErrCode Morph (const archviz::overlaylayers::Mesh& mesh, API_AttributeIndex layer, API_Guid& guid)
+GSErrCode Morph (const archviz::overlaylayers::Mesh& mesh, const city::MorphContours& contours,
+                 API_AttributeIndex layer, API_Guid& guid)
 {
     API_Element element {};
     element.header.type = API_MorphID;
@@ -46,25 +48,47 @@ GSErrCode Morph (const archviz::overlaylayers::Mesh& mesh, API_AttributeIndex la
     err = ACAPI_Body_Create (nullptr, nullptr, &body);
     if (err != NoError)
         return err;
-    std::vector<UInt32> vertices (mesh.points.size () / 3);
-    for (size_t i = 0; i < vertices.size () && err == NoError; ++i) {
-        API_Coord3D point { mesh.points[3 * i], mesh.points[3 * i + 1], mesh.points[3 * i + 2] };
-        err = ACAPI_Body_AddVertex (body, point, vertices[i]);
-    }
-    std::map<std::pair<uint32_t, uint32_t>, Int32> edges;
-    for (size_t i = 0; i < mesh.indices.size () && err == NoError; i += 3) {
+    std::vector<std::optional<UInt32>> vertices (mesh.points.size () / 3);
+    const auto vertex = [&] (uint32_t i) {
+        if (!vertices[i]) {
+            const API_Coord3D point { mesh.points[3 * i], mesh.points[3 * i + 1], mesh.points[3 * i + 2] };
+            const auto code = ACAPI_Body_AddVertex (body, point, vertices[i].emplace ());
+            if (code != NoError)
+                err = code;
+        }
+        return *vertices[i];
+    };
+    // The SDK allows only two opposing uses per edge. A non-manifold source
+    // seam may need another edge instead of losing the entire surface.
+    std::map<std::pair<uint32_t, uint32_t>, Int32> unmatched;
+    const bool triangles = contours.sizes.empty ();
+    const std::span<const uint32_t> indices = triangles ? mesh.indices : contours.indices;
+    for (size_t offset = 0, i = 0; offset < indices.size () && err == NoError; ++i) {
+        const auto size = triangles ? 3 : contours.sizes[i];
         GS::Array<Int32> face;
-        for (size_t j = 0; j < 3 && err == NoError; ++j) {
-            const auto a = mesh.indices[i + j], b = mesh.indices[i + (j + 1) % 3];
-            const auto [it, fresh] = edges.try_emplace (std::minmax (a, b), 0);
-            if (fresh)
-                err = ACAPI_Body_AddEdge (body, vertices[it->first.first], vertices[it->first.second], it->second);
-            face.Push (a < b ? it->second : -it->second);
+        for (size_t j = 0; j < size && err == NoError; ++j) {
+            const auto a = indices[offset + j], b = indices[offset + (j + 1) % size];
+            const auto reverse = unmatched.find ({ b, a });
+            if (reverse != unmatched.end ()) {
+                face.Push (-reverse->second);
+                unmatched.erase (reverse);
+            }
+            else {
+                const auto from = vertex (a), to = vertex (b);
+                Int32 edge = 0;
+                if (err == NoError)
+                    err = ACAPI_Body_AddEdge (body, from, to, edge);
+                if (err == NoError) {
+                    unmatched.try_emplace ({ a, b }, edge);
+                    face.Push (edge);
+                }
+            }
         }
         UInt32 polygon = 0;
         API_OverriddenAttribute surface {};
         if (err == NoError)
             err = ACAPI_Body_AddPolygon (body, face, 0, surface, polygon);
+        offset += size;
     }
     API_ElementMemo memo {};
     if (err == NoError)
@@ -113,9 +137,13 @@ NativeCommandResult VilniusContextBake::ExecuteNative (const GS::ObjectState& pa
 {
     int id = 0;
     params.Get ("ticket", id);
-    const auto preview = city::preview.load ();
-    if (!preview || preview->ticket != id)
-        return NativeCommandResult::Failure ("Preview changed; review the new geometry before baking.");
+    std::shared_ptr<const city::Preview> preview;
+    {
+        std::lock_guard lock (city::mutex);
+        preview = city::preview.load ();
+        if (!preview || preview->ticket != id || city::ticket != id)
+            return NativeCommandResult::Failure ("Preview changed; review the new geometry before baking.");
+    }
     GS::ObjectState target;
     target.Add ("floorPlan", true);
     AnchoredWorksheetDatabase database;
@@ -124,10 +152,17 @@ NativeCommandResult VilniusContextBake::ExecuteNative (const GS::ObjectState& pa
     if (!database.Activate (target, databaseId, error) || !ResolveLayerParam (params, head, error))
         return NativeCommandResult::Failure (error);
     std::map<std::string, API_Guid> created;
+    GS::Int32 triangleFallbacks = 0;
     for (size_t i = 0; i < preview->meshKeys.size (); ++i) {
         const auto& key = preview->meshKeys[i];
         if (preview->bakeMesh[i] && !VilniusElementExists (key)) {
-            const auto err = Morph (preview->layer.meshes[i], head.layer, created[key]);
+            const auto& mesh = preview->layer.meshes[i];
+            const auto& contours = preview->bakeContours[i];
+            auto err = Morph (mesh, contours, head.layer, created[key]);
+            if (err != NoError && !contours.sizes.empty ()) {
+                err = Morph (mesh, {}, head.layer, created[key]);
+                triangleFallbacks += err == NoError;
+            }
             if (err != NoError)
                 return NativeCommandResult::Failure (EVP_ACAPI_FAIL ("Creating Vilnius Morph", err, key.c_str ()));
         }
@@ -142,9 +177,14 @@ NativeCommandResult VilniusContextBake::ExecuteNative (const GS::ObjectState& pa
     }
     for (const auto& [key, guid] : created)
         s_created[key] = guid;
-    city::preview.store (nullptr);
+    {
+        std::lock_guard lock (city::mutex);
+        if (city::preview.load () == preview)
+            city::preview.store (nullptr);
+    }
     GS::ObjectState result;
     result.Add ("created", GS::Int32 (created.size ()));
+    result.Add ("triangleFallbacks", triangleFallbacks);
     return result;
 }
 } // namespace geomsrv

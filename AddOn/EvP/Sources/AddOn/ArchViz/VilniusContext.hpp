@@ -9,12 +9,16 @@
 
 namespace tapioca::vilnius {
 namespace viz = geomsrv::archviz;
+struct MorphContours {
+    std::vector<uint32_t> sizes, indices;
+};
 struct Preview {
     viz::overlayscene::Scene scene;
     viz::overlaylayers::Layer layer;
     std::vector<std::string> meshKeys, ringKeys;
     std::vector<std::string> targetLayers; // writable project layers, application layer first
     std::vector<bool> bakeMesh;
+    std::vector<MorphContours> bakeContours; // one entry per mesh, empty uses triangles
     int ticket = 0;
 };
 struct Request {
