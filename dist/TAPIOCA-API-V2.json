@@ -5,9 +5,9 @@
     "namespace": "Tapioca",
     "schemaDialect": "JSON Schema",
     "counts": {
-      "nativeRegistry": 276,
+      "nativeRegistry": 277,
       "dispatcherLocal": 19,
-      "total": 295
+      "total": 296
     },
     "sources": [
       "AddOn/EvP/Sources/AddOn/NativeCommands/*Commands.cpp",
@@ -24802,6 +24802,73 @@
             "maxLength": 38
           }
         }
+      }
+    },
+    {
+      "name": "Tapioca.PrepareVilniusTerrain",
+      "implementation": "native-registry",
+      "inputScheme": {
+        "type": "object",
+        "properties": {
+          "ticket": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "interval": {
+            "type": "number",
+            "minimum": 0.25,
+            "maximum": 100
+          },
+          "tolerance": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 10
+          },
+          "smoothing": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 24
+          },
+          "grid": {
+            "type": "object",
+            "properties": {
+              "columns": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 100
+              },
+              "rows": {
+                "type": "integer",
+                "minimum": 2,
+                "maximum": 100
+              },
+              "points": {
+                "type": "array",
+                "maxItems": 30000,
+                "items": {
+                  "type": "number"
+                }
+              }
+            },
+            "required": [
+              "columns",
+              "rows",
+              "points"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "ticket",
+          "interval",
+          "tolerance"
+        ],
+        "additionalProperties": false
+      },
+      "outputScheme": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
       }
     },
     {

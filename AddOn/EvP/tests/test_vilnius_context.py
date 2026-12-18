@@ -7,8 +7,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "Sources" / "PyPackage"))
 from tapioca import vilnius_preview
-from tapioca.vilnius import SCENES, _decode, _ring_hit, lks94
-from tapioca.vilnius_preview import project_frame
+from tapioca.vilnius import SCENES, _decode, lks94
+from tapioca.vilnius_preview import project_frame, project_region
+from tapioca.vilnius_terrain import _height, _mercator, terrain_grid
 from tapioca.vilnius_topology import morph_faces, repaired
 
 
@@ -43,11 +44,38 @@ def test_i3s_leaf_feature_ranges_and_texture_region(stride):
         list(_decode(buffer[:-1], (25.2, 54.7, 100), stride))
 
 
-def test_radius_includes_crossing_edge_and_enclosing_parcel():
-    ring = [(-5, -5), (5, -5), (5, 5), (-5, 5)]
-    assert _ring_hit(ring, (0, 0), 1) == (False, True)
-    assert _ring_hit(ring, (0, 5.5), 1)[0]
-    assert _ring_hit(ring, (6, 6), 1) == (False, False)
+def test_rectangle_in_project_axes_selects_crossing_and_enclosing_triangles():
+    site = {"crs": "EPSG:3346", "survey": [0, -1, 0, 582000, 1, 0, 0, 6062000, 0, 0, 1, 104]}
+    region, to_lks = project_region(site, (-2, -1, 2, 1))
+    assert region.envelope == (581999, 6061998, 582001, 6062002)
+
+    def hit(*points):
+        return region.intersects_triangle([(*to_lks(x, y), 104) for x, y in points])
+
+    assert hit((-5, -5), (5, -5), (0, 6))
+    assert hit((-6, 0), (6, 0), (5, 5))
+    assert not hit((1, 3), (4, 1), (4, 3))
+    with pytest.raises(ValueError, match="rectangle"):
+        project_region(site, (2, -1, -2, 1))
+
+
+def test_terrain_grid_includes_exact_project_corners_and_offsets_heights(monkeypatch):
+    site = {"crs": "EPSG:3346", "survey": [0, -1, 0, 582000, 1, 0, 0, 6062000, 0, 0, 1, 104]}
+    monkeypatch.setattr("tapioca.vilnius_terrain._read", lambda *_: b"mock tile")
+    monkeypatch.setattr("tapioca.vilnius_terrain._decode_tile", lambda _: ([120.0] * 257**2, [1] * 257**2))
+    grid = terrain_grid(site, (-4, -2, 4, 2), 0.5)
+    assert (grid["columns"], grid["rows"]) == (5, 3)
+    assert grid["points"][:3] == [-4, -2, 16.5]
+    assert grid["points"][-3:] == [4, 2, 16.5]
+    assert grid["points"][2::3] == pytest.approx([16.5] * 15)
+
+
+def test_terrain_projection_and_nodata_check():
+    lon, lat = math.radians(25.281), math.radians(54.687)
+    x, y = _mercator(*lks94(25.281, 54.687))
+    assert (x, y) == pytest.approx((6378137 * lon, 6378137 * math.asinh(math.tan(lat))), abs=0.001)
+    with pytest.raises(ValueError, match="whole rectangle"):
+        _height(([90.0] * 259, [1, 0] + [1] * 257), 0.5, 0.5)
 
 
 def test_repair_reverses_face_and_removes_duplicate_but_preserves_open_shell():
@@ -89,7 +117,7 @@ def test_preview_prepares_open_objects_from_optional_layers_for_bake(monkeypatch
     site = {"crs": "EPSG:3346", "survey": [1, 0, 0, 582000, 0, 1, 0, 6062000, 0, 0, 1, 104]}
     a, b, c, d = (582000, 6062000, 104), (582002, 6062000, 104), (582002, 6062002, 104), (582000, 6062002, 104)
     monkeypatch.setattr(vilnius_preview, "acquire", lambda *_: ({(SCENES[1], 123): [a, b, c, a, c, d]}, {}))
-    result = vilnius_preview.preview(site, 250, 2, False, 0)
+    result = vilnius_preview.preview(site, (-10, -10, 10, 10), 2, False, 0)
     assert result["eligible"] == [1]
     assert result["meshes"][0]["indices"] == [0, 1, 2, 0, 2, 3]
     assert result["bakeFaces"] == [{"sizes": [4], "indices": [0, 1, 2, 3]}]

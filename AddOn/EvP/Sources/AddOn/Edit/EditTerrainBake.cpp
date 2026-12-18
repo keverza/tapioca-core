@@ -747,7 +747,7 @@ BakePlan PlanTerrainBake (const std::vector<double>& points, const std::vector<u
     });
 
     const double tolerance = std::max (options.tolerance, 1.0e-9);
-    plan.outline = ReduceRing (threaded, anchors, tolerance);
+    plan.outline = options.preserveOutline ? std::move (threaded) : ReduceRing (threaded, anchors, tolerance);
     // #177: the contours divided together, so a long step cannot make one cross another.
     const bool divide = options.divide > 0.0;
     std::vector<std::vector<Vec3>> contours;

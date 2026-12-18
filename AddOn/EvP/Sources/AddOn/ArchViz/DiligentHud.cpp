@@ -2,6 +2,7 @@
 #include "ArchViz/DiligentHudNames.hpp"
 #include "ArchViz/DiligentHudSections.hpp"
 #include "ArchViz/DiligentHudShell.hpp"
+#include "ArchViz/DiligentHudVilnius.hpp"
 #include "ArchViz/HudShell.hpp"
 #include "ArchViz/SceneTextFont.hpp" // the overlays' bundled font: the viewer's HUD is in it too
 #include "ArchViz/AnnotationHudControls.hpp"
@@ -240,6 +241,7 @@ void DiligentHud::Draw (Diligent::IDeviceContext* context, uint32_t width, uint3
     if (input.wheelDelta != 0)
         io.AddMouseWheelEvent (0.0f, float (input.wheelDelta) / 120.0f);
     io.AddKeyEvent (ImGuiMod_Shift, input.shift);
+    viewerhud::BeginVilniusRegionFrame ();
     const bool wasTextActive = impl_->shell.exposedSurfaces.textActive;
     impl_->shell.exposedSurfaces.textActive = false;
     if (wasTextActive) {
@@ -433,6 +435,7 @@ void DiligentHud::Draw (Diligent::IDeviceContext* context, uint32_t width, uint3
     state.graphInteractionActive = ImGui::IsAnyItemActive ();
     DrawSunStudyInspectorTooltip (state, input, width, height);
     DrawSunStudyBoundsOverlay (state, viewProj, width, height);
+    viewerhud::DrawVilniusRegion (viewProj, width, height);
     DrawSunStudySunPath (state, viewProj, width, height);
     DrawSunStudyPointOverlay (state, viewProj, width, height);
     DrawSunStudyPointMenu (state);

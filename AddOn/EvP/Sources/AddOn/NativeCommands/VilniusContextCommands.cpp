@@ -4,7 +4,9 @@
 #include "NativeCommands/CommandUtils.hpp"
 #include "NativeCommands/OverlayLayerReading.hpp"
 #include "NativeCommands/VilniusContextBake.hpp"
+#include "NativeCommands/VilniusTerrainCommands.hpp"
 #include "Python/CommandControlDispatch.hpp"
+#include "Python/RunCancel.hpp"
 #include <algorithm>
 
 namespace geomsrv {
@@ -82,6 +84,10 @@ class Site : public MainThreadCommand {
         result.Add ("north", geo.placeInfo.north);
         result.Add ("altitude", geo.placeInfo.altitude);
         result.Add ("floorZ", -offset);
+        {
+            std::lock_guard lock (city::mutex);
+            city::floorZ = -offset;
+        }
         return result;
     }
 };
@@ -95,6 +101,8 @@ class Publish : public MainThreadCommand {
             std::lock_guard lock (city::mutex);
             if (value->ticket != city::ticket)
                 return NativeCommandResult::Failure ("The project or requested import changed.");
+            if (value->ticket == city::pendingTerrainTicket)
+                value->terrain = city::pendingTerrain;
         }
         std::string error;
         if (!overlayreading::ReadLayer (params, value->layer, error))
@@ -137,23 +145,30 @@ class Publish : public MainThreadCommand {
                 value->layer.polylines.push_back (std::move (allLines[i]));
             }
         }
-        value->scene = archviz::overlayscene::PrepareScene (
-            { std::make_shared<const archviz::overlaylayers::Layer> (value->layer) }, nullptr);
-        if (value->scene.problems.truncated != 0)
-            return NativeCommandResult::Failure ("Preview exceeds the renderer budget. Reduce the radius or layers.");
+        const bool terrainPlaced = value->terrain && VilniusElementExists (value->terrain->sourceKey);
+        if (terrainPlaced)
+            value->terrain.reset ();
+        if (!PrepareVilniusScene (*value))
+            return NativeCommandResult::Failure (
+                "Preview exceeds the renderer budget. Reduce the rectangle or layers.");
         value->targetLayers = BakeLayers ();
         std::lock_guard lock (city::mutex);
         if (value->ticket != city::ticket)
             return NativeCommandResult::Failure ("Import superseded.");
-        city::preview.store (value);
+        city::pendingTerrain.reset ();
+        city::pendingTerrainTicket = 0;
         const auto& layers = value->targetLayers;
         if (std::find (layers.begin (), layers.end (), city::selectedLayer) == layers.end ())
             city::selectedLayer = layers.empty () ? "" : layers.front ();
-        city::status = overlayreading::StringOf (params, "summary");
+        value->contextSummary = overlayreading::StringOf (params, "summary");
         const auto alreadyPlaced =
-            meshes.GetSize () + rings.GetSize () - value->meshKeys.size () - value->ringKeys.size ();
+            meshes.GetSize () + rings.GetSize () - value->meshKeys.size () - value->ringKeys.size () + terrainPlaced;
         if (alreadyPlaced)
-            city::status += " Already placed in Archicad: " + std::to_string (alreadyPlaced) + " (not duplicated).";
+            value->contextSummary += " Already placed in Archicad: " + std::to_string (alreadyPlaced) + ".";
+        city::status = value->contextSummary;
+        if (value->terrain)
+            city::status += value->terrain->summary;
+        city::preview.store (value);
         return GS::ObjectState {};
     }
 };
@@ -195,17 +210,29 @@ void FollowVilniusContextRequest ()
     std::optional<city::Request> item;
     {
         std::lock_guard lock (city::mutex);
+        // A slider release can replace an unstarted update. Keep the latest
+        // request queued until the existing palette worker has fully exited.
+        if (city::request && city::request->replan && evp::RunCancel::Get ().IsRunning ())
+            return;
         item = std::exchange (city::request, std::nullopt);
     }
     if (!item)
         return;
     GS::ObjectState args, params, data, error;
     args.Add ("ticket", item->ticket);
-    args.Add ("radius", item->radius);
     args.Add ("mask", item->mask);
     args.Add ("parcels", item->parcels);
     args.Add ("height_offset", item->heightOffset);
     args.Add ("bake", item->bake);
+    args.Add ("min_x", item->bounds[0]);
+    args.Add ("min_y", item->bounds[1]);
+    args.Add ("max_x", item->bounds[2]);
+    args.Add ("max_y", item->bounds[3]);
+    args.Add ("topography", item->topography);
+    args.Add ("replan", item->replan);
+    args.Add ("contour_interval", item->contourInterval);
+    args.Add ("contour_tolerance", item->contourTolerance);
+    args.Add ("terrain_smoothing", item->terrainSmoothing);
     args.Add ("layer", GS::UniString (item->layer.c_str (), CC_UTF8));
     params.Add ("folder", GS::UniString ("VilniusContext"));
     params.Add ("params", args);
@@ -213,7 +240,8 @@ void FollowVilniusContextRequest ()
     evp::DispatchCommandControlVerb ("EvP", "RunCommand", "Vilnius context", params, data, error, ok);
     if (!ok) {
         std::lock_guard lock (city::mutex);
-        city::status = overlayreading::StringOf (error, "message");
+        if (item->ticket == city::ticket)
+            city::status = overlayreading::StringOf (error, "message");
     }
 }
 } // namespace geomsrv

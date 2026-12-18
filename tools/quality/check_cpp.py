@@ -424,6 +424,8 @@ BOUNDARY_INCLUDE_EXCEPTIONS = {
     ("NativeCommands/VilniusContextCommands.cpp", "ArchViz/VilniusContext.hpp"),
     ("NativeCommands/VilniusContextBake.cpp", "ArchViz/VilniusContext.hpp"),
     ("NativeCommands/VilniusContextStudy.hpp", "ArchViz/VilniusContext.hpp"),
+    # The terrain planner publishes the same owning Vision snapshot as city geometry.
+    ("NativeCommands/VilniusTerrainCommands.cpp", "ArchViz/VilniusContext.hpp"),
     # Seeded surface takeoff publishes its verified fragments/table through one
     # main-thread adapter. It cannot reach camera, DXGI or renderer internals.
     ("NativeCommands/SurfaceTakeoffCommands.cpp", "ArchViz/SurfaceTakeoffOverlay.hpp"),

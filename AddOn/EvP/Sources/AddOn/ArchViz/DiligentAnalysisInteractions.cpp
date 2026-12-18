@@ -1,6 +1,7 @@
 #include "ArchViz/DiligentViewportSupport.hpp"
 #include "ArchViz/Camera.hpp"
 #include "ArchViz/DiligentHud.hpp"
+#include "ArchViz/DiligentHudVilnius.hpp"
 #include "ArchViz/MatrixMath.hpp"
 #include <cmath>
 
@@ -17,6 +18,8 @@ void ServiceViewpointInput (const Camera& camera, const DiligentScene& scene, Hu
     Multiply (viewProj, view, projection);
     float origin[3], direction[3];
     camera.CursorRay (CursorTargetX (input, width), CursorTargetY (input, height), width, height, origin, direction);
+    if (viewerhud::ServiceVilniusRegion (hud, input, viewProj, width, height, origin, direction))
+        return;
     viewerhud::ServiceViewpointInteractions (hud, input, viewProj, width, height, origin, direction);
     ServiceSunStudyBoundsGumball (hud, input, viewProj, width, height, origin, direction);
     if (!input.escape && hud.sunRunBounded && hud.sunRunShowBounds && !hud.sunRunBusy && !hud.readOnly) {

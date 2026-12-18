@@ -32,6 +32,19 @@ entries:
     download:
       url: https://github.com/yhirose/cpp-httplib/archive/refs/tags/v0.49.0.zip
 
+  - path: lerc
+    kind: directory
+    profiles: [build]
+    authority: "Esri Lerc"
+    version: "4.0.0"
+    source: "https://github.com/Esri/lerc"
+    provenance: "Apache-2.0 decoder for the municipal elevation tiles, shipped with its licence and notice."
+    download:
+      provider: git_clone
+      url: https://github.com/Esri/lerc.git
+      ref: v4.0.0
+      recursive: false
+
   - path: Clipper2-main
     kind: directory
     profiles: [build, test]

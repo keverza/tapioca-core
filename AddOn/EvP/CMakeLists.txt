@@ -468,10 +468,21 @@ if (WIN32)
     # without a manual copy. (P4 moves the writable environment to %LOCALAPPDATA%;
     # this folder stays read-only and shipped.)
     file (GLOB_RECURSE PyPackageFiles CONFIGURE_DEPENDS Sources/PyPackage/*.py)
+    set (LERC_DIR "${REF_DIR}/lerc" CACHE PATH "Esri Lerc source for the Vilnius terrain worker")
+    if (NOT EXISTS "${LERC_DIR}/src/LercLib/include/Lerc_c_api.h")
+        message (FATAL_ERROR "Lerc reference is missing; run tools/build/provision-reference.ps1 -FromUpstream")
+    endif ()
+    file (GLOB LercSources CONFIGURE_DEPENDS "${LERC_DIR}/src/LercLib/*.cpp"
+        "${LERC_DIR}/src/LercLib/Lerc1Decode/*.cpp")
+    add_library (TapiocaLerc SHARED ${LercSources})
+    set_target_properties (TapiocaLerc PROPERTIES DEFINE_SYMBOL LERC_EXPORTS CXX_STANDARD 17 FOLDER Resources)
     add_custom_target (EvPPyPackage ALL
         COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_CURRENT_LIST_DIR}/Sources/PyPackage" "${CMAKE_BINARY_DIR}/PyPackage"
-        DEPENDS ${PyPackageFiles}
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/PyPackage/tapioca/_lerc"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:TapiocaLerc>"
+            "${LERC_DIR}/LICENSE" "${LERC_DIR}/NOTICE" "${CMAKE_BINARY_DIR}/PyPackage/tapioca/_lerc"
+        DEPENDS ${PyPackageFiles} TapiocaLerc
         COMMENT "EvP: staging the evp Python package next to the .apx"
         SOURCES ${PyPackageFiles})
     set_target_properties (EvPPyPackage PROPERTIES FOLDER Resources)

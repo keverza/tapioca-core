@@ -7,6 +7,7 @@ them to the project separately; the scene service does not specify a datum.
 import json
 import math
 import struct
+from dataclasses import dataclass
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -63,7 +64,7 @@ def _read(url, budget, binary=False):
     with urlopen(request, timeout=25) as response:
         body = response.read(limit + 1)
     if len(body) > limit:
-        raise ValueError("GIS download budget exceeded; reduce the radius")
+        raise ValueError("GIS download budget exceeded; reduce the download rectangle")
     budget[0] -= len(body)
     if binary:
         return body
@@ -73,22 +74,35 @@ def _read(url, budget, binary=False):
     return data
 
 
-def _ring_hit(points, centre, radius):
-    """Return (edge touches disk, centre inside ring), also for projected triangles."""
-    cx, cy = centre
-    inside = False
-    ax, ay = points[-1][:2]
-    for point in points:
-        bx, by = point[:2]
-        dx, dy = bx - ax, by - ay
-        length2 = dx * dx + dy * dy
-        u = max(0, min(1, ((cx - ax) * dx + (cy - ay) * dy) / length2)) if length2 else 0
-        if (ax + u * dx - cx) ** 2 + (ay + u * dy - cy) ** 2 <= radius**2:
-            return True, False
-        if (ay > cy) != (by > cy) and cx < ax + dx * (cy - ay) / dy:
-            inside = not inside
-        ax, ay = bx, by
-    return False, inside
+@dataclass(frozen=True)
+class Region:
+    """Project-aligned rectangle; service polygon and conservative LKS box."""
+
+    bounds: tuple
+    corners: tuple
+    to_local: object
+
+    @property
+    def envelope(self):
+        x, y = zip(*self.corners, strict=True)
+        return min(x), min(y), max(x), max(y)
+
+    def intersects_triangle(self, triangle):
+        x0, y0, x1, y1 = self.bounds
+        points = [self.to_local(p)[:2] for p in triangle]
+        x, y = zip(*points, strict=True)
+        if max(x) < x0 or min(x) > x1 or max(y) < y0 or min(y) > y1:
+            return False
+        # Separating axes: the rectangle's axes were just tested; now test each
+        # triangle edge's normal. This also handles vertically projected walls.
+        for a, b in zip(points, points[1:] + points[:1], strict=True):
+            nx, ny = a[1] - b[1], b[0] - a[0]
+            low = nx * (x0 if nx > 0 else x1) + ny * (y0 if ny > 0 else y1)
+            high = nx * (x1 if nx > 0 else x0) + ny * (y1 if ny > 0 else y0)
+            projection = [nx * px + ny * py for px, py in points]
+            if max(projection) < low or min(projection) > high:
+                return False
+        return True
 
 
 def _decode(data, origin, stride):
@@ -116,7 +130,7 @@ def _decode(data, origin, stride):
         raise ValueError("Unassigned Vilnius building triangles")
 
 
-def _buildings(service, centre, radius, budget):
+def _buildings(service, region, budget):
     url = BUILDINGS.replace("Pastatai_3D", service)
     layer = _read(url + "?f=json", budget)
     schema = layer["store"]["defaultGeometrySchema"]
@@ -133,6 +147,7 @@ def _buildings(service, centre, radius, budget):
     parts = {}
     hits = set()
     vertices_read = 0
+    x0, y0, x1, y1 = region.envelope
     while pending:
         index = pending.pop()
         if index in visited:
@@ -145,7 +160,8 @@ def _buildings(service, centre, radius, budget):
         box = node["obb"]
         origin = box["center"]
         # The half-diagonal bounds any orientation. Allow grid scale distortion.
-        if math.dist(lks94(*origin[:2]), centre) > radius + 1.002 * math.hypot(*box["halfSize"]):
+        x, y = lks94(*origin[:2])
+        if math.hypot(max(x0 - x, 0, x - x1), max(y0 - y, 0, y - y1)) > 1.002 * math.hypot(*box["halfSize"]):
             continue
         if node.get("children"):
             pending.extend(node["children"])
@@ -153,26 +169,25 @@ def _buildings(service, centre, radius, budget):
         mesh = node["mesh"]["geometry"]
         vertices_read += mesh["vertexCount"]
         if vertices_read > 1200000:
-            raise ValueError("Building vertex budget exceeded; reduce the radius")
+            raise ValueError("Building vertex budget exceeded; reduce the download rectangle")
         data = _read(f"{url}/nodes/{mesh['resource']}/geometries/0", budget, True)
         layout = layer["geometryDefinitions"][mesh["definition"]]["geometryBuffers"][0]
         stride = 44 if "uvRegion" in layout else 36
         for key, vertices in _decode(data, origin, stride):
             parts.setdefault(key, []).extend(vertices)
             if key not in hits and any(
-                any(_ring_hit(vertices[j : j + 3], centre, radius)) for j in range(0, len(vertices), 3)
+                region.intersects_triangle(vertices[j : j + 3]) for j in range(0, len(vertices), 3)
             ):
                 hits.add(key)
     return {key: parts[key] for key in sorted(hits)}
 
 
-def _parcels(centre, radius, budget):
-    x, y = centre
+def _parcels(region, budget):
     params = {
         "f": "json",
-        "geometryType": "esriGeometryEnvelope",
+        "geometryType": "esriGeometryPolygon",
         "inSR": 3346,
-        "geometry": f"{x - radius},{y - radius},{x + radius},{y + radius}",
+        "geometry": json.dumps({"rings": [(*region.corners, region.corners[0])]}),
         "spatialRel": "esriSpatialRelIntersects",
         "returnIdsOnly": "true",
     }
@@ -181,7 +196,7 @@ def _parcels(centre, radius, budget):
     ids = result["objectIds"] or []
     field = result["objectIdFieldName"]
     if len(ids) > 5000:
-        raise ValueError("Parcel budget exceeded; reduce the radius")
+        raise ValueError("Parcel budget exceeded; reduce the download rectangle")
     parcels = {}
     for start in range(0, len(ids), 80):
         batch = ids[start : start + 80]
@@ -197,24 +212,18 @@ def _parcels(centre, radius, budget):
         if {f["attributes"][field] for f in features} != set(batch):
             raise ValueError("Incomplete parcel response; retry import")
         for feature in features:
-            rings = feature["geometry"]["rings"]
-            hits = [_ring_hit(r, centre, radius) for r in rings]
-            if any(edge for edge, _ in hits) or sum(inside for _, inside in hits) % 2:
-                parcels[feature["attributes"][field]] = rings
+            parcels[feature["attributes"][field]] = feature["geometry"]["rings"]
     return parcels
 
 
-def acquire(easting, northing, radius=250, scenes=SCENES[:1], parcels=True):
-    """Fetch complete parcel rings and leaf-LOD building triangles around an LKS site."""
-    if not (1 <= radius <= 1000 and math.isfinite(easting) and math.isfinite(northing)):
-        raise ValueError("Expected finite LKS-94 coordinates and a radius from 1 to 1000 metres")
-    centre = easting, northing
+def acquire(region, scenes=SCENES[:1], parcels=True):
+    """Fetch complete features intersecting the rectangular project region."""
     budget = [96 * 1024**2]
     if not set(scenes) <= set(SCENES):
         raise ValueError("Unknown Vilnius scene layer")
     geometry = {
         (name, key): points
         for name in dict.fromkeys(scenes)
-        for key, points in _buildings(name, centre, radius, budget).items()
+        for key, points in _buildings(name, region, budget).items()
     }
-    return geometry, _parcels(centre, radius, budget) if parcels else {}
+    return geometry, _parcels(region, budget) if parcels else {}

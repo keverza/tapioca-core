@@ -1,6 +1,7 @@
 // tapioca-dev #177: the built terrain planned as an Archicad Mesh -- an outline with heights and
 // level lines that are polylines, reduced to a tolerance, joined to the outline where they end.
 #include "Edit/EditTerrainBake.hpp"
+#include "Edit/EditTerrainGridSmoothing.hpp"
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <cmath>
@@ -113,6 +114,54 @@ TEST (EditTerrainBake, AnOpenContourEndsOnAnOutlineVertex)
         twice += a.x * b.y - b.x * a.y;
     }
     EXPECT_NEAR (twice / 2, 400.0, 1e-9);
+}
+
+TEST (EditTerrainBake, ContourSimplificationKeepsTheDownloadBoundaryWhenRequested)
+{
+    const auto g = MakeGrid (20, Pad);
+    ed::BakeOptions options;
+    options.interval = 1.0;
+    options.tolerance = 0.25;
+    options.preserveOutline = true;
+    const auto plan = ed::PlanTerrainBake (g.points, g.triangles, options);
+    ASSERT_TRUE (plan.ok) << plan.error;
+    EXPECT_EQ (plan.outline.size (), 80u);
+    ASSERT_EQ (plan.lines.size (), 2u);
+    EXPECT_LT (plan.points, plan.traced);
+    for (const auto& line : plan.lines)
+        for (const auto& p : line.points)
+            EXPECT_DOUBLE_EQ (p.z, std::round (p.z));
+    EXPECT_TRUE (ed::CheckBakePayload (ed::TerrainBakePayload (plan, 0.0)).empty ());
+}
+
+TEST (EditTerrainBake, TerrainSmoothingKeepsAPlanarGradeAndAllXYPositions)
+{
+    const auto plane = MakeGrid (12, [] (double x, double y) { return 100 + 0.75 * x - 0.125 * y; });
+    const auto smooth = ed::SmoothTerrainGrid (plane.points, 13, 13, 6);
+    ASSERT_EQ (smooth.size (), plane.points.size ());
+    for (size_t i = 0; i < smooth.size (); i += 3) {
+        EXPECT_EQ (smooth[i], plane.points[i]);
+        EXPECT_EQ (smooth[i + 1], plane.points[i + 1]);
+        EXPECT_NEAR (smooth[i + 2], plane.points[i + 2], 1e-10);
+    }
+}
+
+TEST (EditTerrainBake, TerrainSmoothingRemovesShortWavelengthNoiseBeforeTracing)
+{
+    const auto terrain =
+        MakeGrid (20, [] (double x, double y) { return 0.3 * x + ((int (x + y) % 2 == 0) ? 0.6 : -0.6); });
+    const auto smooth = ed::SmoothTerrainGrid (terrain.points, 21, 21, 3);
+    EXPECT_EQ (ed::SmoothTerrainGrid (terrain.points, 21, 21, 0), terrain.points);
+    for (int y = 5; y <= 15; ++y)
+        for (int x = 5; x <= 15; ++x)
+            EXPECT_NEAR (smooth[3 * (y * 21 + x) + 2], 0.3 * x, 0.05);
+    ed::BakeOptions options;
+    options.interval = 1.0;
+    options.preserveOutline = true;
+    const auto raw = ed::PlanTerrainBake (terrain.points, terrain.triangles, options);
+    const auto plan = ed::PlanTerrainBake (smooth, terrain.triangles, options);
+    ASSERT_TRUE (raw.ok && plan.ok);
+    EXPECT_LT (plan.points, raw.points);
 }
 
 // The user, 2026-11-20: a light Mesh whose contours are even polylines, divided by length. Each

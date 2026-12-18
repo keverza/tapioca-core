@@ -278,7 +278,8 @@ from typing import Any
 # RE51.D1 D3D12 feasibility probe (Start/State/Stop).
 # Eleven pre-existing climate, role-store and surface-takeoff verbs since the
 # last export, plus four for Vilnius project alignment, preview, status and bake.
-EXPECTED_REGISTRY_COMMANDS = 276
+# Vilnius terrain contour planning reuses the Virtual Editor mesh planner.
+EXPECTED_REGISTRY_COMMANDS = 277
 EXPECTED_LOCAL_COMMANDS = 19
 # 232 -> 233 with the same verb. The registry constant above was raised when
 # RequestHostGeometry was added and this one was not, which the generator only

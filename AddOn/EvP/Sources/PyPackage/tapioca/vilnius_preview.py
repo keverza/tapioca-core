@@ -2,7 +2,7 @@
 
 import math
 
-from .vilnius import SCENES, acquire, lks94
+from .vilnius import SCENES, Region, acquire, lks94
 from .vilnius_topology import morph_faces, repaired
 
 
@@ -36,12 +36,36 @@ def project_frame(site):
     return (x, y), local
 
 
-def preview(site, radius, mask, parcels, height_offset):
-    centre, local = project_frame(site)
+def project_region(site, bounds):
+    """Validate model bounds and invert the project XY map for GIS requests."""
+    x0, y0, x1, y1 = bounds
+    if not all(math.isfinite(v) and abs(v) <= 50000 for v in bounds) or not (
+        1 <= x1 - x0 <= 2000 and 1 <= y1 - y0 <= 2000
+    ):
+        raise ValueError("Set a download rectangle with width and height between 1 and 2000 metres")
+    (x, y), local = project_frame(site)
+    a, c, _ = local((x + 1, y, 0))
+    b, d, _ = local((x, y + 1, 0))
+    det = a * d - b * c
+
+    def to_lks(px, py):
+        return x + (d * px - b * py) / det, y + (a * py - c * px) / det
+
+    # Esri's exterior rings are clockwise, including for mirrored survey axes.
+    corners = tuple(to_lks(px, py) for px, py in ((x0, y0), (x0, y1), (x1, y1), (x1, y0)))
+    if det < 0:
+        corners = corners[::-1]
+    return Region(bounds, corners, local), to_lks
+
+
+def preview(site, bounds, mask, parcels, height_offset, terrain=False):
+    region, _ = project_region(site, bounds)
+    local = region.to_local
+    x0, y0, x1, y1 = bounds
     layers = [name for i, name in enumerate(SCENES) if mask & (1 << i)]
-    if not layers and not parcels:
+    if not layers and not parcels and not terrain:
         raise ValueError("Select at least one GIS layer")
-    geometry, polygons = acquire(*centre, radius, layers, parcels)
+    geometry, polygons = acquire(region, layers, parcels)
     meshes, lines, mesh_keys, ring_keys, bake_faces = [], [], [], [], []
     open_objects = 0
     colours = ["B8B8AD", "A8A099", "D6AE71", "A3B5C9", "BAB0CF"]
@@ -75,7 +99,7 @@ def preview(site, radius, mask, parcels, height_offset):
             )
             ring_keys.append(f"parcel/{key}/{i}")
     summary = (
-        f"{len(meshes)} objects, {len(polygons)} parcels at {radius} m. "
+        f"{len(meshes)} objects, {len(polygons)} parcels in {x1 - x0:g} × {y1 - y0:g} m. "
         f"{len(meshes)} objects ready to bake as Morphs ({open_objects} non-solid). "
         "Check height alignment before baking."
     )

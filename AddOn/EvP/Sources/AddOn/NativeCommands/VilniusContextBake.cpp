@@ -1,4 +1,5 @@
 #include "NativeCommands/VilniusContextBake.hpp"
+#include "AddOnCommands.hpp"
 #include "ArchViz/VilniusContext.hpp"
 #include "NativeCommands/CommandUtils.hpp"
 #include "NativeCommands/DraftingDatabaseTarget.hpp"
@@ -31,6 +32,38 @@ bool VilniusElementExists (const std::string& key)
 }
 
 namespace {
+NativeCommandResult BakeTerrain (const geomsrv::edit::BakePayload& mesh, const GS::UniString& layer, API_Guid& guid)
+{
+    const auto copy = [] (const auto& values) {
+        GS::Array<typename std::decay_t<decltype (values)>::value_type> array;
+        for (auto v : values)
+            array.Push (v);
+        return array;
+    };
+    GS::ObjectState params;
+    params.Add ("outline", copy (mesh.outline));
+    params.Add ("polyZ", copy (mesh.polyZ));
+    if (!mesh.ridgeCounts.empty ()) {
+        params.Add ("ridgeCounts", copy (mesh.ridgeCounts));
+        params.Add ("ridgeCoords", copy (mesh.ridgeCoords));
+    }
+    params.Add ("baseLevel", mesh.baseLevel);
+    params.Add ("absoluteBase", true);
+    params.Add ("floorInd", GS::Int32 (0));
+    params.Add ("layer", layer);
+    params.Add ("skirt", GS::UniString ("SurfaceOnlyWithoutSkirt"));
+    params.Add ("skirtLevel", 0.0);
+    auto result = ExecuteNativeCommand ("CreateMesh", params); // joined to the current bake undo scope
+    if (!result.ok)
+        return result;
+    GS::ObjectState element;
+    GS::UniString text;
+    if (!result.data.Get ("elementId", element) || !element.Get ("guid", text))
+        return NativeCommandResult::Failure ("Terrain mesh creation returned no element ID.");
+    guid = APIGuidFromString (text.ToCStr ());
+    return result;
+}
+
 GSErrCode Morph (const archviz::overlaylayers::Mesh& mesh, const city::MorphContours& contours,
                  API_AttributeIndex layer, API_Guid& guid)
 {
@@ -152,6 +185,13 @@ NativeCommandResult VilniusContextBake::ExecuteNative (const GS::ObjectState& pa
     if (!database.Activate (target, databaseId, error) || !ResolveLayerParam (params, head, error))
         return NativeCommandResult::Failure (error);
     std::map<std::string, API_Guid> created;
+    if (preview->terrain && !VilniusElementExists (preview->terrain->sourceKey)) {
+        GS::UniString layer;
+        params.Get ("layer", layer);
+        auto result = BakeTerrain (preview->terrain->mesh, layer, created[preview->terrain->sourceKey]);
+        if (!result.ok)
+            return result;
+    }
     GS::Int32 triangleFallbacks = 0;
     for (size_t i = 0; i < preview->meshKeys.size (); ++i) {
         const auto& key = preview->meshKeys[i];

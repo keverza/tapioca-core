@@ -43,12 +43,13 @@ enum class BakeMode { Contours, Signature, Surface };
 
 struct BakeOptions {
     BakeMode mode = BakeMode::Contours;
-    double interval = 0.0;      // metres; 0: a round one (about ten levels, four for Signature)
-    double tolerance = 0.05;    // metres a reduced line may leave the traced one by
-    double divide = 0.0;        // metres: each contour in equal pieces of about this length; 0: reduced
-    double creaseDegrees = 4.0; // Signature with folds: the fold an edge needs to be a line
-    bool folds = false;         // Signature: the surface's folds as well as the design's lines
-    double shortest = 1.0;      // Signature: metres an open design line needs to be kept
+    double interval = 0.0;        // metres; 0: a round one (about ten levels, four for Signature)
+    double tolerance = 0.05;      // metres a reduced line may leave the traced one by
+    double divide = 0.0;          // metres: each contour in equal pieces of about this length; 0: reduced
+    double creaseDegrees = 4.0;   // Signature with folds: the fold an edge needs to be a line
+    bool folds = false;           // Signature: the surface's folds as well as the design's lines
+    double shortest = 1.0;        // Signature: metres an open design line needs to be kept
+    bool preserveOutline = false; // Keep a supplied clip boundary while simplifying internal contours.
     bool operator== (const BakeOptions&) const = default;
 };
 

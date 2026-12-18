@@ -63,6 +63,26 @@ TEST (SunStudyOccluders, UnchangedContextSurvivesAnalysisEditsAndReorderedCanoni
     EXPECT_EQ (next->analysis->SnapshotId (), 22u);
 }
 
+TEST (SunStudyOccluders, VilniusTerrainWithoutBuildingsIsStillContext)
+{
+    const auto snapshot = Scene ();
+    const auto original = BuildSunStudyOccluders (snapshot, Roles (snapshot));
+    auto city = std::make_shared<tapioca::vilnius::Preview> ();
+    auto terrain = std::make_shared<tapioca::vilnius::Terrain> ();
+    terrain->sourceKey = "dtm2022/test";
+    auto& object = terrain->layer.meshes.emplace_back ();
+    object.points = { 10, 0, 2, 12, 0, 2, 10, 2, 2 };
+    object.indices = { 0, 1, 2 };
+    city->terrain = terrain;
+    const auto result = tapioca::vilnius::WithCityCasters (original, city, snapshot.id, [] { return false; });
+    ASSERT_TRUE (result);
+    EXPECT_EQ (original->analysis, result->analysis);
+    const double origin[] = { 10.5, 0.5, 0 };
+    const double direction[] = { 0, 0, 1 };
+    EXPECT_FALSE (original->context->Occluded (origin, direction, 0.01, 100));
+    EXPECT_TRUE (result->context->Occluded (origin, direction, 0.01, 100));
+}
+
 TEST (SunStudyOccluders, MaterialAndIgnoredGeometryChangesDoNotRebuildContext)
 {
     auto snapshot = Scene ();
