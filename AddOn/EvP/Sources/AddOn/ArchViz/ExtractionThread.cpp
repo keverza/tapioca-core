@@ -19,6 +19,7 @@
 #include "Geometry/SnapshotAssembly.hpp"
 #include "Geometry/MeshStore.hpp"
 #include "ArchViz/ModelWatch.hpp"
+#include "ArchViz/ModelContentWatch.hpp" // NoteExtracted: what the viewer's scene is read from
 #include "Python/MainThreadGate.hpp"
 
 #include <Model.hpp>
@@ -317,6 +318,8 @@ bool ExtractionWorker::RunPass (const Options& opt, bool full, const std::set<st
 
             handle->count = ModelElementCount (*model);
             handle->captureStamp = modelwatch::CaptureStamp ();
+            if (full)
+                modelcontentwatch::NoteExtracted (*model);
             handle->transparency = ReadMaterialTransparency (*model);
             handle->materialIdentity = ReadMaterialIdentity (*model);
             handle->surfaceAttributes = ReadSurfaceAttributes ();

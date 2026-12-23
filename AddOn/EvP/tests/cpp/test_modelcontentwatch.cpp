@@ -71,6 +71,17 @@ TEST (ModelContentWatch, ALayerSwappedForOneOfTheSameSizeIsAChange)
     EXPECT_TRUE (settle.Observe (Of (120, "A", "N", "Z")));
 }
 
+// 2026-12-23: "show selection in 3D" from the floor plan. The viewer holds no model while the plan
+// is in front, so its baseline is what it last read, and what comes to the front is the change.
+TEST (ModelContentWatch, AnIsolationMadeWhileNoModelWasHeldIsAChangeFromWhatTheViewerRead)
+{
+    const watch::Reading extracted = Of (624);
+    watch::Settle settle;
+    settle.Reset (extracted);
+    EXPECT_FALSE (settle.Observe (Of (5, "B", "C", "D")));
+    EXPECT_TRUE (settle.Observe (Of (5, "B", "C", "D")));
+}
+
 // ---- the content sweep's diff: what an update must read again ----------------------------------
 
 namespace {
@@ -114,6 +125,17 @@ TEST (ModelContentWatch, AnEditedElementIsReadAgainByItsStampOrItsVertices)
     EXPECT_EQ (diff.reshaped, (std::vector<std::string> { "B" }));
     EXPECT_EQ (diff.stampedAndReshaped, 0u);
     EXPECT_EQ (diff.Changed (), (std::set<std::string> { "A", "B" }));
+}
+
+// A model acquired afresh against the walk kept from the one before: stamps say nothing, what is
+// shown and its shape still do.
+TEST (ModelContentWatch, AWalkAcrossTwoModelsReadsWhatIsShownAndNotTheStamps)
+{
+    const watch::Signatures before = Walk ({ { "A", { 1, 100 } }, { "B", { 2, 200 } }, { "C", { 3, 300 } } });
+    const watch::Signatures same = Walk ({ { "A", { 8, 100 } }, { "B", { 9, 200 } }, { "C", { 10, 300 } } });
+    EXPECT_FALSE (watch::Compare (before, same, false).Any ());
+    const watch::Signatures hidden = Walk ({ { "A", { 8, 100 } }, { "B", { 9, 0 } } });
+    EXPECT_EQ (watch::Compare (before, hidden, false).Changed (), (std::set<std::string> { "B", "C" }));
 }
 
 // 12:31:43: the null GUID's stamp moved beside the real edit; it names nothing to read.

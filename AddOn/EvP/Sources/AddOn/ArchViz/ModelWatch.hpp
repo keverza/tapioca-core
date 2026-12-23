@@ -223,6 +223,8 @@ void Stop ();
 // a precondition only another component supplied. See OVERLAY-INVARIANTS.md
 // section 9.
 void SetKeepAlive (bool keepAlive);
+// The injected overlay's runtime is up, and ticks ModelContentWatch itself.
+bool KeptAlive ();
 
 // Re-extract the model NOW, whatever the diff says. This is the manual Refresh:
 // it exists because a poll can only report what Archicad's generator considers a
@@ -372,8 +374,8 @@ inline Route RouteChange (size_t changed, size_t elements, uint64_t lastFullStar
 }
 
 // The model size RouteChange compares a change list against. ModelContentWatch
-// counts the held model, but it is ticked ONLY by the injected overlay's runtime,
-// so with the palette viewer alone its count stays at -1 -- and an unknown size
+// counts the held model, but it holds one ONLY while Archicad's 3D window is in front
+// (and until 2026-12-23 only for the injected overlay), so its count can be -1 -- and an unknown size
 // read as 0 sent every edit down the full pass: one new element on an
 // 806k-triangle model re-extracted all 3,770 elements in 56.6 s (2026-10-31
 // 12:23:36, #97), the precondition-from-another-component fault of
@@ -399,7 +401,7 @@ inline size_t PublishedMeshCount (bool haveShared, size_t sharedMeshes, bool hav
 }
 
 // MAIN THREAD. Start what a busy worker had to leave -- a full pass, or the elements to update
-// one by one -- once it is free. ModelContentWatch calls it every tick of the overlay's runtime,
+// one by one -- once it is free. ModelContentWatch calls it every tick while the 3D is in front,
 // so it does not wait for the next poll of the generator (every 30 s on a large project).
 void ServePending ();
 

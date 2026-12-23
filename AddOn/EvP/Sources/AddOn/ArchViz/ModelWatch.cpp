@@ -823,6 +823,7 @@ bool Start (uint32_t floorMs)
     // Even the initial reads wait for the current host callback to return. If
     // host input is active, the dispatcher holds this baseline until input ends.
     RequestBaseline ();
+    modelcontentwatch::FollowViewer ();
     return true;
 }
 
@@ -831,10 +832,16 @@ void SetKeepAlive (bool keepAlive)
     gKeepAlive = keepAlive;
 }
 
+bool KeptAlive ()
+{
+    return gKeepAlive;
+}
+
 void Stop ()
 {
     // The event-loop command may already be queued; its generation now fails.
     s_dispatch.Cancel ();
+    modelcontentwatch::StopFollowing ();
     MeshStore::Get ().SetCaptureActive (false);
     if (gTimer != 0) {
         ::KillTimer (nullptr, gTimer);

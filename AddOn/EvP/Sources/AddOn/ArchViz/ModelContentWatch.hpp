@@ -34,6 +34,13 @@
 // difference generator did, and the generator's poll costs up to 2833 ms. A change of the COUNT
 // still moves the revision at once (the camera re-pins); which elements to read is the sweep's.
 //
+// ⚠️ AND THE VIEWER RUNS IT ITSELF WHEN THE OVERLAY DOES NOT (`FollowViewer`). It was ticked only
+// by the injected overlay's runtime, so the Vision window alone never saw an isolation: 2026-12-23
+// 08:28-08:30, every poll "found no element change" -- the precondition-from-another-component
+// fault of §9. The viewer also outlives the 3D window being in front, which the overlay does not:
+// "show selection in 3D" from the floor plan changes the content while no model is held. So the
+// viewer compares what comes to the front with what it last READ, never with itself.
+//
 // MAIN THREAD, all of it: the model is DevKit code and dies where it was made.
 
 #include <cstdint>
@@ -41,6 +48,10 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+namespace ModelerAPI {
+class Model;
+}
 
 namespace geomsrv {
 namespace archviz {
@@ -140,7 +151,9 @@ inline const char* NullGuid ()
     return "00000000-0000-0000-0000-000000000000";
 }
 
-inline SweepDiff Compare (const Signatures& before, const Signatures& after)
+// `stamps` false: only what is shown and its shape. For a walk of a model acquired afresh
+// against one of the model held before it, whose change stamps nothing says are comparable.
+inline SweepDiff Compare (const Signatures& before, const Signatures& after, bool stamps = true)
 {
     SweepDiff diff;
     for (const auto& entry : after) {
@@ -151,7 +164,7 @@ inline SweepDiff Compare (const Signatures& before, const Signatures& after)
             diff.appeared.push_back (entry.first);
             continue;
         }
-        const bool stamp = was->second.genId != entry.second.genId;
+        const bool stamp = stamps && was->second.genId != entry.second.genId;
         const bool shape = was->second.vertices != entry.second.vertices;
         if (stamp)
             diff.stamped.push_back (entry.first);
@@ -169,7 +182,18 @@ inline SweepDiff Compare (const Signatures& before, const Signatures& after)
 }
 
 // Every tick of the 3D overlay's runtime. `threeDInFront`: Archicad's 3D window is the front one.
-void Tick (bool threeDInFront);
+// `viewer`: ticked for the standalone viewer, which keeps its baseline while another window is in
+// front and compares a model acquired afresh with it.
+void Tick (bool threeDInFront, bool viewer = false);
+
+// The standalone viewer's own ticks, from modelwatch's Start and Stop. A ::SetTimer that only
+// posts one coalesced job to the main event loop; that job reads (§5, #181), and leaves the work
+// to the overlay's runtime while that is running.
+void FollowViewer ();
+void StopFollowing ();
+
+// A full pass acquired `model` and reads it: what the viewer shows from here on.
+void NoteExtracted (const ModelerAPI::Model& model);
 
 // Let go of the held model -- at the overlay's stop, and before a project closes (§8).
 void Release ();

@@ -9,9 +9,11 @@
 #include "ArchViz/ModelContentWatch.hpp"
 
 #include "ArchViz/ArchVizLog.hpp"
+#include "ArchViz/DiligentViewport.hpp"
 #include "ArchViz/ExtractionThread.hpp"
 #include "ArchViz/ModelWatch.hpp"
 #include "Geometry/GeometryExtractor.hpp"
+#include "Python/MainThreadGate.hpp"
 
 #include <Model.hpp>
 #include <ModelElement.hpp>
@@ -20,6 +22,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <optional>
 #include <string>
 #include <unordered_map>
 
@@ -65,6 +68,8 @@ double g_sweepMs = 0.0;
 double g_sweepTickMaxMs = 0.0;
 uint32_t g_sweepTicks = 0;
 uint32_t g_sweeps = 0;
+// The walk in progress is the first of a model acquired against a kept baseline (`Compare`).
+bool g_sweepAcrossModels = false;
 
 std::string SampleOf (const std::vector<std::string>& guids)
 {
@@ -77,7 +82,9 @@ std::string SampleOf (const std::vector<std::string>& guids)
 void FinishSweep ()
 {
     ++g_sweeps;
-    const SweepDiff diff = g_sweepPrevious.empty () ? SweepDiff {} : Compare (g_sweepPrevious, g_sweepCurrent);
+    const SweepDiff diff =
+        g_sweepPrevious.empty () ? SweepDiff {} : Compare (g_sweepPrevious, g_sweepCurrent, !g_sweepAcrossModels);
+    g_sweepAcrossModels = false;
     const std::vector<std::string>& stamped = diff.stamped;
     const std::vector<std::string>& reshaped = diff.reshaped;
     const bool changed = diff.Any ();
@@ -148,31 +155,112 @@ ModelerAPI::Model* g_model = nullptr;
 Settle g_settle;
 uint32_t g_acquireWait = 0;
 Stats g_stats;
+// What the viewer's scene was last read from, or last sent to be updated to. Outlives the held
+// model, not the viewer's session (`StopFollowing`).
+std::optional<Reading> g_shown;
 
-} // namespace
-
-void Release ()
+// Let the model go and keep what it was compared with.
+void DropModel ()
 {
     delete g_model; // on the main thread, where it was made
     g_model = nullptr;
-    g_settle.Reset (Reading {});
     g_stats.elements = -1;
-    // A model taken afresh is compared with nothing: its first sweep is the baseline.
-    g_sweepPrevious.clear ();
     g_sweepCurrent.clear ();
     g_sweepNext = 1;
+}
+
+// ---- the viewer's own ticks ------------------------------------------------------------
+constexpr UINT kViewerTickMs = 250; // at most kSweepBudgetMs of each
+
+UINT_PTR g_viewerTimer = 0;
+bool g_viewerPosted = false;
+uint64_t g_viewerSession = 0; // a job queued before a Stop belongs to no later session
+bool g_viewerPostFailed = false;
+
+void ViewerJob (uint64_t session)
+{
+    if (session != g_viewerSession)
+        return;
+    g_viewerPosted = false;
+    // The overlay's runtime ticks the same watch; and there is nobody to follow for without a
+    // viewport (modelwatch stops itself on its next poll).
+    if (g_viewerTimer == 0 || modelwatch::HostInputActive () || modelwatch::KeptAlive () ||
+        !DiligentViewport::Get ().IsRunning ())
+        return;
+    API_WindowInfo info = {};
+    Tick (ACAPI_Window_GetCurrentWindow (&info) == NoError && info.typeID == APIWind_3DModelID, /*viewer*/ true);
+}
+
+void CALLBACK ViewerTimerProc (HWND, UINT, UINT_PTR, DWORD)
+{
+    // No ACAPI here: a nested host command can pump this timer mid-modification (#181).
+    if (g_viewerPosted || g_viewerTimer == 0)
+        return;
+    GS::UniString error;
+    g_viewerPosted =
+        evp::MainThreadGate::Get ().PostDeferred ([session = g_viewerSession] () { ViewerJob (session); }, error);
+    if (!g_viewerPosted && !g_viewerPostFailed)
+        ArchVizLog (std::string ("model watch: could not defer the viewer's content check; later ticks retry -- ") +
+                    error.ToCStr ().Get ());
+    g_viewerPostFailed = !g_viewerPosted;
+}
+
+} // namespace
+
+void FollowViewer ()
+{
+    if (g_viewerTimer != 0)
+        return;
+    ++g_viewerSession;
+    g_viewerPosted = g_viewerPostFailed = false;
+    g_viewerTimer = ::SetTimer (nullptr, 0, kViewerTickMs, ViewerTimerProc);
+    if (g_viewerTimer == 0)
+        ArchVizLog ("model watch: the content timer could not be set; the viewer will not follow isolation, "
+                    "layers or 3D filters. Use Refresh.");
+}
+
+void StopFollowing ()
+{
+    ++g_viewerSession;
+    if (g_viewerTimer != 0)
+        ::KillTimer (nullptr, g_viewerTimer);
+    g_viewerTimer = 0;
+    g_viewerPosted = false;
+    g_shown.reset ();
+    if (!modelwatch::KeptAlive ()) // the overlay's runtime holds the model for itself
+        Release ();
+}
+
+void NoteExtracted (const ModelerAPI::Model& model)
+{
+    g_shown = Read (model);
+    // With no model held, the kept walk is older than the scene this pass makes.
+    if (g_model == nullptr)
+        g_sweepPrevious.clear ();
+}
+
+void Release ()
+{
+    DropModel ();
+    g_settle.Reset (Reading {});
+    // A model taken afresh is compared with nothing: its first sweep is the baseline.
+    g_sweepPrevious.clear ();
+    g_sweepAcrossModels = false;
     g_sweepPreviousCount = -1;
     g_sweeps = 0;
 }
 
-void Tick (bool threeDInFront)
+void Tick (bool threeDInFront, bool viewer)
 {
     // The runtime itself is reached from host callbacks and nested message pumps.
     // Do not touch even an already-held ModelerAPI model during host input (#181).
     if (modelwatch::HostInputActive ())
         return;
     if (!threeDInFront) {
-        Release ();
+        if (viewer)
+            DropModel ();
+        else
+            Release ();
         return;
     }
     modelwatch::ServePending ();
@@ -194,8 +282,12 @@ void Tick (bool threeDInFront)
             return;
         }
         g_model = model;
-        g_settle.Reset (Read (*g_model));
-        g_stats.elements = g_settle.Baseline ().count;
+        const Reading acquired = Read (*g_model);
+        // The viewer's baseline is what it last read: the content may have changed while no model
+        // was held, and a baseline taken now would call that change the starting point.
+        g_settle.Reset (viewer && g_shown ? *g_shown : acquired);
+        g_sweepAcrossModels = !g_sweepPrevious.empty ();
+        g_stats.elements = acquired.count;
         ++g_stats.acquires;
         return;
     }
@@ -213,8 +305,15 @@ void Tick (bool threeDInFront)
                                 : std::string (passRunning ? "the pass in flight starts again on it"
                                                            : "re-extracting what it shows now")));
         g_stats.elements = now.count;
-        modelwatch::NoteContentChanged (/*extract*/ !sweepReads && !passRunning);
+        g_shown = now;
+        // The viewer asks for a full pass even while one runs (it then waits its turn): an update in
+        // flight starts again over ITS elements only, and with no walk yet nothing would name the rest.
+        modelwatch::NoteContentChanged (/*extract*/ !sweepReads && (viewer || !passRunning));
     }
+    // ⚠️ NO FIRST WALK OF A CONTENT STILL SETTLING: it would be the baseline before the change is
+    // acted on, and the sweep asked "which" would then compare the new content with itself.
+    if (g_sweepPrevious.empty () && now != g_settle.Baseline ())
+        return;
     SweepTick (*g_model);
 }
 
