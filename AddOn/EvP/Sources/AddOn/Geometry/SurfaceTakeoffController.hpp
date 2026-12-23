@@ -16,6 +16,9 @@
 
 namespace geomsrv::surfacetakeoff {
 
+// A picked facade or a direct script call; and a whole scope, bounded only against runaway input.
+constexpr size_t kMaxStrictTargets = 64, kMaxStrictCovers = 128, kMaxWholeElements = 20000;
+
 std::string CanonicalGuid (std::string guid);
 // Resolve the legacy calculator's explicit policies against one immutable capture.
 // Seeds and calculation options are added by the caller after preparation.

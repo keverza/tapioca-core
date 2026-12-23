@@ -43,6 +43,24 @@ struct Request {
     // Cover-facing boundary patches at a normal gap of 0..this distance also
     // cover their projected overlap. Never a lateral buffer or a mesh weld.
     double contactToleranceM = 0;
+    // Real captures hold openings that are not watertight and faces that share a
+    // plane with another surface. Off: any of them refuses the whole request. On:
+    // the calculation goes on and every such case is in Result::issues, so a total
+    // is never silently partial (#193). Sound input measures identically either way.
+    bool discloseImperfect = false;
+};
+// What discloseImperfect met. Nothing else about the result is approximate.
+enum class IssueKind {
+    OpenCover,     // not a watertight solid: covers where it touches, and where its cut closes
+    SharedSurface, // coincides with a face of another surface: areaM2 counted for that one
+    UnmeasuredFace // left out of every total: areaM2 is its source area
+};
+struct Issue {
+    IssueKind kind = IssueKind::UnmeasuredFace;
+    std::string elementGuid;
+    int32_t sourceBody = 0, sourcePgon = 0; // sourcePgon zero for a body
+    double areaM2 = 0;
+    std::string reason;
 };
 struct Areas {
     double grossGeometricArea = 0, exposedArea = 0, selectedExposedArea = 0; // m2
@@ -78,12 +96,28 @@ struct Result {
     std::map<std::string, Areas> byElementGuid;
     Statistics statistics;
     double contactToleranceM = 0;
+    std::vector<Issue> issues; // empty unless Request::discloseImperfect
 };
 struct Limits {
+    size_t maxTargets = 64;
     size_t maxInputTriangles = 100000, maxFaces = 512, maxCoverBodies = 128;
     size_t maxWork = 2000000, maxOutputTriangles = 200000;
     double maxSeconds = 2;
 };
+// A whole project's walls, slabs, columns and beams under every cover. The caller runs
+// on a worker with a Cancel; the clock is what bounds a runaway.
+constexpr Limits WholeModelLimits ()
+{
+    Limits limits;
+    limits.maxTargets = 20000;
+    limits.maxInputTriangles = 5000000;
+    limits.maxFaces = 200000;
+    limits.maxCoverBodies = 200000;
+    limits.maxWork = 20000000000;
+    limits.maxOutputTriangles = 2000000;
+    limits.maxSeconds = 120;
+    return limits;
+}
 enum class RefusalCode {
     None,
     StaleCapture,

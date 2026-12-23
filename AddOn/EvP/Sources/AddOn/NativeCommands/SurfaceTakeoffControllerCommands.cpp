@@ -51,8 +51,8 @@ const char kPrepareOutput[] = R"json({
  "properties":{
   "snapshotId":{"type":"integer","minimum":1},"captureStamp":{"type":"integer","minimum":1},
   "regionMode":{"enum":["seededFacade","allWallFaces","allElementFaces"]},
-  "targetGuids":{"type":"array","minItems":1,"maxItems":64,"uniqueItems":true,"items":{"$ref":"#/$defs/guid"}},
-  "coverGuids":{"type":"array","maxItems":128,"uniqueItems":true,"items":{"$ref":"#/$defs/guid"}},
+  "targetGuids":{"type":"array","minItems":1,"maxItems":20000,"uniqueItems":true,"items":{"$ref":"#/$defs/guid"}},
+  "coverGuids":{"type":"array","maxItems":20000,"uniqueItems":true,"items":{"$ref":"#/$defs/guid"}},
   "coverScopeId":{"type":"string","minLength":1,"maxLength":256},
   "surfaceAttributeIndices":{"type":"array","maxItems":512,"uniqueItems":true,"items":{"type":"integer","minimum":1}}
  },"required":["snapshotId","captureStamp","regionMode","targetGuids","coverGuids","coverScopeId","surfaceAttributeIndices"],
@@ -193,6 +193,9 @@ NativeCommandResult SubmitTakeoff (surfacetakeoff::Request calculation, size_t s
         return NativeCommandResult::Failure (Text ("Snapshot missing or stale; prepare a fresh capture."));
 
     calculation.publishOverlay = false;
+    // Real projects hold openings that are not watertight: a whole-scope takeoff
+    // measures past them and lists them. A picked facade stays strict.
+    calculation.discloseImperfect = seedCount == 0 && calculation.regionMode != "seededFacade";
     surfacetakeoff::ControllerRequest request;
     request.snapshot = snapshot;
     request.viewerScene = viewerScene;

@@ -1,6 +1,8 @@
 #ifndef GEOMETRYSERVER_SURFACETAKEOFFRESULT_HPP
 #define GEOMETRYSERVER_SURFACETAKEOFFRESULT_HPP
 
+#include "ExposedSurface.hpp"
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -21,6 +23,9 @@ struct Request {
     std::vector<int32_t> surfaceAttributeIndices;
     std::optional<std::vector<uint32_t>> surfaceColors;
     bool publishOverlay = false, compareNative = false;
+    // Whole-target scopes only: calculate past imperfect geometry and list it in
+    // Result::issues, with the whole-model limits (#193). Off: strict, and refuses.
+    bool discloseImperfect = false;
 };
 
 struct SurfaceRow {
@@ -57,7 +62,17 @@ struct Result {
     std::vector<SurfaceRow> surfaces;
     std::vector<FragmentMesh> meshes;
     std::vector<NativeSurfaceRow> nativeSurfaces;
+    std::vector<exposed::Issue> issues;
 };
+struct IssueTotal {
+    size_t count = 0;
+    double areaM2 = 0;
+};
+// How many bodies or faces of one kind, and their area.
+IssueTotal CountIssues (const Result& result, exposed::IssueKind kind);
+// One plain sentence per kind that occurred; empty when the model was sound.
+std::vector<std::string> IssueSummary (const Result& result);
+const char* IssueKindName (exposed::IssueKind kind); // stable wire name
 struct Calculation {
     std::optional<Result> result;
     std::string error;

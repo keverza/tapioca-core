@@ -17,6 +17,23 @@ struct Group {
     surfacecoverage::Frame frame;
     cp::PathsD triangles;
 };
+// The plane of the mesh's widest triangle. Clipping can leave a hairline one anywhere in the list.
+bool WidestFrame (const overlaylayers::Mesh& mesh, surfacecoverage::Frame& frame)
+{
+    double widest = 0;
+    for (size_t t = 0; t + 2 < mesh.indices.size (); t += 3) {
+        const V a = Point (mesh.points, mesh.indices[t]), b = Point (mesh.points, mesh.indices[t + 1]),
+                c = Point (mesh.points, mesh.indices[t + 2]);
+        const V cross = engine::Cross ({ b.x - a.x, b.y - a.y, b.z - a.z }, { c.x - a.x, c.y - a.y, c.z - a.z });
+        const double size = engine::Dot (cross, cross);
+        surfacecoverage::Frame candidate;
+        if (size > widest && surfacecoverage::MakeFrame (a, b, c, candidate)) {
+            widest = size;
+            frame = candidate;
+        }
+    }
+    return widest > 0;
+}
 bool OnPlane (const overlaylayers::Mesh& mesh, const Group& group, const V& normal)
 {
     if (engine::Dot (normal, group.frame.normal) < 1 - 1e-10)
@@ -39,11 +56,8 @@ bool BoundaryLines (const Presentation& presentation, const std::vector<size_t>&
     for (size_t i : meshes) {
         const auto& mesh = presentation.layer.meshes[i];
         surfacecoverage::Frame frame;
-        if (!surfacecoverage::MakeFrame (Point (mesh.points, mesh.indices[0]), Point (mesh.points, mesh.indices[1]),
-                                         Point (mesh.points, mesh.indices[2]), frame)) {
-            error = "Cannot form a boundary plane.";
-            return false;
-        }
+        if (!WidestFrame (mesh, frame))
+            continue; // only hairline triangles: too thin to outline, and no reason to lose every other outline
         Group* group = nullptr;
         for (auto& candidate : groups)
             if (candidate.surface == presentation.meshSurfaces[i] && OnPlane (mesh, candidate, frame.normal)) {

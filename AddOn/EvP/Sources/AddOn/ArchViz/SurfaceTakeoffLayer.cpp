@@ -15,6 +15,10 @@ std::string Area (double value)
     text << std::fixed << std::setprecision (3) << value;
     return text.str ();
 }
+Facing FacingOf (double normalZ)
+{
+    return normalZ >= std::sqrt (.5) ? Facing::Top : normalZ <= -std::sqrt (.5) ? Facing::Bottom : Facing::Side;
+}
 } // namespace
 bool Build (const Snapshot& snapshot, const exposed::Result& result, const exposed::SurfaceSelection& selection,
             const std::vector<int32_t>& surfaces, const std::map<int32_t, double>& nativeAreas,
@@ -70,7 +74,7 @@ bool Build (const Snapshot& snapshot, const exposed::Result& result, const expos
             continue;
         if (fragment.points.size () % 3 || fragment.triangles.empty () || fragment.triangles.size () % 3)
             return fail ("Invalid fragment mesh.");
-        double area = 0;
+        double area = 0, widest = 0;
         Facing facing = Facing::Side;
         for (size_t i = 0; i < fragment.triangles.size (); i += 3) {
             engine::Vector3 p[3];
@@ -86,12 +90,10 @@ bool Build (const Snapshot& snapshot, const exposed::Result& result, const expos
             const double measured = std::sqrt (engine::Dot (cross, cross)) / 2;
             if (!std::isfinite (measured) || measured <= 0)
                 return fail ("Invalid fragment triangle area.");
-            if (i == 0) {
-                const double normalZ = cross.z / (2 * measured);
-                if (normalZ >= std::sqrt (.5))
-                    facing = Facing::Top;
-                else if (normalZ <= -std::sqrt (.5))
-                    facing = Facing::Bottom;
+            // The widest triangle: a hairline one has no reliable normal.
+            if (measured > widest) {
+                widest = measured;
+                facing = FacingOf (cross.z / (2 * measured));
             }
             area += measured;
         }
@@ -192,7 +194,7 @@ bool BuildFromResult (const Snapshot& snapshot, const geomsrv::surfacetakeoff::R
                           [&] (const auto& mesh) { return mesh.guid == fragment.guid; }) ||
             fragment.points.size () % 3 || fragment.triangles.empty () || fragment.triangles.size () % 3)
             return fail ("Invalid published fragment mesh.");
-        double area = 0;
+        double area = 0, widest = 0;
         Facing facing = Facing::Side;
         for (size_t i = 0; i < fragment.triangles.size (); i += 3) {
             engine::Vector3 points[3];
@@ -208,12 +210,10 @@ bool BuildFromResult (const Snapshot& snapshot, const geomsrv::surfacetakeoff::R
             const double measured = std::sqrt (engine::Dot (cross, cross)) / 2;
             if (!std::isfinite (measured) || measured <= 0)
                 return fail ("Invalid published triangle area.");
-            if (i == 0) {
-                const double normalZ = cross.z / (2 * measured);
-                if (normalZ >= std::sqrt (.5))
-                    facing = Facing::Top;
-                else if (normalZ <= -std::sqrt (.5))
-                    facing = Facing::Bottom;
+            // The widest triangle: a hairline one has no reliable normal.
+            if (measured > widest) {
+                widest = measured;
+                facing = FacingOf (cross.z / (2 * measured));
             }
             area += measured;
         }
@@ -269,6 +269,8 @@ bool BuildFromResult (const Snapshot& snapshot, const geomsrv::surfacetakeoff::R
     prepared.coverLabel = "Cover scope: " + result.coverScopeId.substr (0, result.coverScopeId.find (':')) + " (" +
                           std::to_string (result.coverBodyCount) +
                           " bodies). Other walls/frames count only when supplied. Refresh after edits.";
+    for (const auto& line : geomsrv::surfacetakeoff::IssueSummary (result))
+        prepared.scopeLabel += " " + line;
     prepared.layer = UiLayer (prepared, InitialUi (prepared, "0"));
     const auto invalid = overlaylayers::Validate (layer);
     if (!invalid.empty ()) {

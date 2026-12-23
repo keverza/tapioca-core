@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <exception>
 #include <set>
 #include <utility>
@@ -82,8 +83,17 @@ std::optional<Request> PrepareRequest (const Snapshot& snapshot, const std::stri
     }
     for (const auto& guid : extraCovers)
         covers.insert (CanonicalGuid (guid));
-    if (targets.empty () || targets.size () > 64 || covers.size () > 128)
-        return fail ("Use 1..64 captured candidate elements and at most 128 explicit covering elements.");
+    if (targets.empty ())
+        return fail (regionMode == "allElementFaces"
+                         ? "The captured model has no walls, slabs, columns or beams to measure."
+                         : "The captured model has no walls to measure.");
+    // Picked facades stay small and strict; a whole scope is as large as the project.
+    const size_t maxElements = regionMode == "seededFacade" ? kMaxStrictTargets : kMaxWholeElements;
+    const size_t maxCovers = regionMode == "seededFacade" ? kMaxStrictCovers : kMaxWholeElements;
+    if (targets.size () > maxElements || covers.size () > maxCovers)
+        return fail ("Too many elements for one calculation: " + std::to_string (targets.size ()) + " to measure (" +
+                     std::to_string (maxElements) + " allowed), " + std::to_string (covers.size ()) + " covering (" +
+                     std::to_string (maxCovers) + " allowed).");
     for (const auto& guid : targets)
         if (guid.empty () || inventory.at (guid) != 1)
             return fail ("Target missing or ambiguous in capture: " + guid);
@@ -117,6 +127,54 @@ std::optional<Request> PrepareRequest (const Snapshot& snapshot, const std::stri
     }
     error.clear ();
     return request;
+}
+
+IssueTotal CountIssues (const Result& result, exposed::IssueKind kind)
+{
+    IssueTotal total;
+    for (const auto& issue : result.issues)
+        if (issue.kind == kind) {
+            ++total.count;
+            total.areaM2 += issue.areaM2;
+        }
+    return total;
+}
+
+std::vector<std::string> IssueSummary (const Result& result)
+{
+    const auto area = [] (double value) {
+        char text[64];
+        std::snprintf (text, sizeof (text), "%.3f m2", value);
+        return std::string (text);
+    };
+    const auto counted = [] (size_t count, const char* one, const char* many) {
+        return std::to_string (count) + " " + (count == 1 ? one : many);
+    };
+    std::vector<std::string> lines;
+    if (const auto left = CountIssues (result, exposed::IssueKind::UnmeasuredFace); left.count)
+        lines.push_back (counted (left.count, "face", "faces") + " (" + area (left.areaM2) +
+                         ") could not be measured and " + (left.count == 1 ? "is" : "are") + " not in the total.");
+    if (const auto open = CountIssues (result, exposed::IssueKind::OpenCover); open.count)
+        lines.push_back (counted (open.count, "covering body is", "covering bodies are") + " not watertight. " +
+                         (open.count == 1 ? "It still covers" : "They still cover") +
+                         " where the geometry touches or cuts a face.");
+    if (const auto shared = CountIssues (result, exposed::IssueKind::SharedSurface); shared.count)
+        lines.push_back (counted (shared.count, "face coincides", "faces coincide") +
+                         " with a face of another surface. The shared " + area (shared.areaM2) + " is counted once.");
+    return lines;
+}
+
+const char* IssueKindName (exposed::IssueKind kind)
+{
+    switch (kind) {
+        case exposed::IssueKind::OpenCover:
+            return "openCover";
+        case exposed::IssueKind::SharedSurface:
+            return "sharedSurface";
+        case exposed::IssueKind::UnmeasuredFace:
+            return "unmeasuredFace";
+    }
+    return "unmeasuredFace";
 }
 
 const char* ControllerStateName (ControllerState state)

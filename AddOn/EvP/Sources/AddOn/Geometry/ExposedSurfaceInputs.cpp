@@ -431,7 +431,86 @@ bool PrepareFace (const Mesh& mesh, const FaceKey& key, Face& face, Work& work, 
                      RefusalCode::NumericalFailure);
     return true;
 }
+
+// Archicad's convex pieces can carry zero-area triangles and hairline overlaps, which the
+// strict inventory refuses. The face's own region is the union of its pieces: the area is
+// taken from that union, so nothing is counted twice. Non-planar or folded faces still fail.
+// `empty`: the pieces enclose no area, so there is nothing to measure or to report.
+bool PrepareFaceByUnion (const Mesh& mesh, const FaceKey& key, Face& face, double& sourceArea, bool& empty, Work& work,
+                         Refusal& refusal)
+{
+    constexpr double kSliverHeight = 1e-9, kPlanar = 10 * surfacecoverage::kPlaneTolerance;
+    face = {};
+    face.key = key;
+    sourceArea = 0;
+    empty = false;
+    if (mesh.triMaterial.size () != mesh.TriangleCount ())
+        return Fail (refusal, "Target material pool sidecar is missing/misaligned.");
+    double largest = 0;
+    bool haveMaterial = false;
+    for (size_t i = 0; i < mesh.TriangleCount (); ++i) {
+        if (!work.Check (1, refusal))
+            return false;
+        if (mesh.triSourceBody[i] != key.body.sourceBody || mesh.triSourcePgon[i] != key.sourcePgon)
+            continue;
+        if (mesh.triMaterial[i] < 0 || (haveMaterial && face.material != mesh.triMaterial[i]))
+            return Fail (refusal, "Source face has invalid or conflicting surface pool assignments.");
+        haveMaterial = true;
+        face.material = mesh.triMaterial[i];
+        const V a = Point (mesh.vertices, mesh.triangles[i * 3]), b = Point (mesh.vertices, mesh.triangles[i * 3 + 1]),
+                c = Point (mesh.vertices, mesh.triangles[i * 3 + 2]);
+        const double doubled = Length (engine::Cross (Subtract (b, a), Subtract (c, a)));
+        const double longest =
+            std::max ({ Length (Subtract (b, a)), Length (Subtract (c, b)), Length (Subtract (a, c)) });
+        if (!(longest > 0) || doubled / longest <= kSliverHeight)
+            continue;
+        sourceArea += doubled / 2;
+        face.source.triangles.push_back (static_cast<uint32_t> (i));
+        for (const V& p : { a, b, c }) {
+            face.source.trianglePoints.insert (face.source.trianglePoints.end (), { p.x, p.y, p.z });
+            face.bounds.Expand (p.x, p.y, p.z);
+        }
+        if (doubled > largest && surfacecoverage::MakeFrame (a, b, c, face.frame))
+            largest = doubled;
+    }
+    if (!haveMaterial)
+        return Fail (refusal, "Requested source face is absent from this capture.");
+    if (!(largest > 0)) {
+        empty = true;
+        return true;
+    }
+    const auto& points = face.source.trianglePoints;
+    for (size_t i = 0; i < points.size (); i += 9) {
+        cp::PathD triangle;
+        for (size_t corner = 0; corner < 3; ++corner) {
+            const V p = Point (points, i / 3 + corner);
+            if (std::abs (engine::Dot (Subtract (p, face.frame.origin), face.frame.normal)) > kPlanar)
+                return Fail (refusal, "The face is not planar.", RefusalCode::UnsupportedTarget);
+            triangle.push_back (face.frame.Project (p));
+        }
+        const double area = cp::Area (triangle);
+        if (area < -1e-9)
+            return Fail (refusal, "The face folds back on itself.", RefusalCode::UnsupportedTarget);
+        if (area > 0)
+            face.subject.push_back (std::move (triangle));
+    }
+    cp::PathsD normalized;
+    std::string booleanError;
+    if (!surfacecoverage::Boolean (cp::ClipType::Union, face.subject, {}, normalized, booleanError))
+        return Fail (refusal, booleanError, RefusalCode::NumericalFailure);
+    face.subject = std::move (normalized);
+    face.source.sourceBody = key.body.sourceBody;
+    face.source.sourcePgon = key.sourcePgon;
+    face.source.areaM2 = cp::Area (face.subject);
+    empty = !(face.source.areaM2 > 0);
+    return true;
+}
 } // namespace
+
+bool Local (RefusalCode code)
+{
+    return code != RefusalCode::WorkLimit && code != RefusalCode::Cancelled && code != RefusalCode::StaleCapture;
+}
 
 V Point (const std::vector<double>& points, size_t index)
 {
@@ -468,7 +547,7 @@ bool Overlaps (const Aabb& a, const Aabb& b, double margin)
 }
 
 bool Prepare (const Snapshot& snapshot, const Request& request, std::vector<Face>& faces, std::vector<Body>& covers,
-              Work& work, Refusal& refusal)
+              std::vector<Issue>& issues, Work& work, Refusal& refusal)
 {
     if (!snapshot.id || !snapshot.captureStamp || request.snapshotId != snapshot.id ||
         request.captureStamp != snapshot.captureStamp)
@@ -549,6 +628,23 @@ bool Prepare (const Snapshot& snapshot, const Request& request, std::vector<Face
     for (const auto& key : keys) {
         Face face;
         if (!PrepareFace (snapshot.meshes[key.body.meshIndex], key, face, work, refusal)) {
+            const auto& mesh = snapshot.meshes[key.body.meshIndex];
+            if (request.discloseImperfect && Local (refusal.code)) {
+                double sourceArea = 0;
+                bool empty = false;
+                refusal = {};
+                if (PrepareFaceByUnion (mesh, key, face, sourceArea, empty, work, refusal)) {
+                    if (!empty)
+                        faces.push_back (std::move (face));
+                    continue;
+                }
+                if (Local (refusal.code)) {
+                    issues.push_back ({ IssueKind::UnmeasuredFace, mesh.guid, key.body.sourceBody, key.sourcePgon,
+                                        sourceArea, refusal.message });
+                    refusal = {};
+                    continue;
+                }
+            }
             if (refusal.code == RefusalCode::InvalidQuery)
                 refusal.code = RefusalCode::UnsupportedTarget;
             refusal.elementGuid = snapshot.meshes[key.body.meshIndex].guid;
@@ -587,6 +683,13 @@ bool Prepare (const Snapshot& snapshot, const Request& request, std::vector<Face
             return Fail (refusal, "Requested cover body is absent from this capture.", RefusalCode::InvalidCover);
         }
         if (!ClosedSolid (body.mesh, work, refusal)) {
+            if (request.discloseImperfect && Local (refusal.code)) {
+                issues.push_back ({ IssueKind::OpenCover, mesh.guid, key.sourceBody, 0, 0, refusal.message });
+                refusal = {};
+                body.open = true;
+                covers.push_back (std::move (body));
+                continue;
+            }
             if (refusal.code == RefusalCode::InvalidQuery)
                 refusal.code = RefusalCode::InvalidCover;
             refusal.elementGuid = mesh.guid;

@@ -67,8 +67,8 @@ const char kInput[] = R"json({
  "type":"object","additionalProperties":false,
  "properties":{
   "snapshotId":{"type":"integer","minimum":1},"captureStamp":{"type":"integer","minimum":1},
-  "targetGuids":{"type":"array","minItems":1,"maxItems":64,"uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":38}},
-  "coverGuids":{"type":"array","maxItems":128,"uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":38}},
+  "targetGuids":{"type":"array","minItems":1,"maxItems":20000,"uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":38}},
+  "coverGuids":{"type":"array","maxItems":20000,"uniqueItems":true,"items":{"type":"string","minLength":1,"maxLength":38}},
   "coverScopeId":{"type":"string","minLength":1,"maxLength":256},
   "contactToleranceM":{"type":"number","minimum":0,"maximum":0.001},
   "regionMode":{"type":"string","enum":["seededFacade","allWallFaces","allElementFaces"]},
@@ -89,6 +89,11 @@ const char kOutput[] = R"json({
    "regionFaceCount":{"type":"integer","minimum":1},"selectedTriangleCount":{"type":"integer","minimum":0},
    "coverBodyCount":{"type":"integer","minimum":0},
   "regionElementGuids":{"type":"array","minItems":1,"items":{"type":"string"}},
+  "issues":{"type":"array","items":{"type":"object","additionalProperties":false,"properties":{
+    "kind":{"enum":["openCover","sharedSurface","unmeasuredFace"]},"guid":{"type":"string"},
+    "sourceBody":{"type":"integer","minimum":1},"sourcePgon":{"type":"integer","minimum":0},
+    "areaM2":{"type":"number","minimum":0},"reason":{"type":"string"}
+  },"required":["kind","guid","sourceBody","sourcePgon","areaM2","reason"]}},
   "selectedAreaM2":{"type":"number","minimum":0},"overlayPublished":{"type":"boolean"},
   "nativeComparisonAvailable":{"type":"boolean"},"nativeComparisonNote":{"type":"string"},
   "nativeSurfaces":{"type":"array","items":{"type":"object","additionalProperties":false,
@@ -100,7 +105,7 @@ const char kOutput[] = R"json({
     "surfaceAttributeIndex":{"type":"integer","minimum":0},"areaM2":{"type":"number","exclusiveMinimum":0},
     "points":{"type":"array","minItems":9,"items":{"type":"number"}},"triangles":{"type":"array","minItems":3,"items":{"type":"integer","minimum":0}}
   },"required":["guid","sourceBody","sourcePgon","surfaceAttributeIndex","areaM2","points","triangles"]}}
-  },"required":["snapshotId","captureStamp","classification","unit","coverScopeId","coverGuids","contactToleranceM","regionFaceCount","coverBodyCount","regionElementGuids","selectedTriangleCount","selectedAreaM2","overlayPublished","nativeComparisonAvailable","nativeComparisonNote","nativeSurfaces","surfaces","meshes"]
+  },"required":["snapshotId","captureStamp","classification","unit","coverScopeId","coverGuids","contactToleranceM","regionFaceCount","coverBodyCount","regionElementGuids","selectedTriangleCount","selectedAreaM2","overlayPublished","nativeComparisonAvailable","nativeComparisonNote","nativeSurfaces","surfaces","meshes","issues"]
 })json";
 const char kEmptyInput[] = R"json({"type":"object","properties":{},"additionalProperties":false})json";
 const char kClearInput[] = R"json({
@@ -193,9 +198,15 @@ class SurfaceTakeoffCommand : public MainThreadCommand {
         const bool wholeTargets = allWalls || allElements;
         if (!wholeTargets && mode != "seededFacade")
             return fail ("Unsupported wall region mode.");
-        if (input.targetGuids.empty () || input.targetGuids.size () > 64 || input.coverGuids.size () > 128 ||
-            (wholeTargets ? !input.seeds.empty () : input.seeds.empty ()) || input.seeds.size () > 8 ||
-            input.surfaceAttributeIndices.size () > view::kMaxSurfaces || input.coverScopeId.empty ())
+        const bool disclose = input.discloseImperfect && wholeTargets;
+        if (input.targetGuids.size () >
+                (disclose ? surfacetakeoff::kMaxWholeElements : surfacetakeoff::kMaxStrictTargets) ||
+            input.coverGuids.size () >
+                (disclose ? surfacetakeoff::kMaxWholeElements : surfacetakeoff::kMaxStrictCovers))
+            return fail ("Too many target or covering elements for this calculation.");
+        if (input.targetGuids.empty () || (wholeTargets ? !input.seeds.empty () : input.seeds.empty ()) ||
+            input.seeds.size () > 8 || input.surfaceAttributeIndices.size () > view::kMaxSurfaces ||
+            input.coverScopeId.empty ())
             return fail ("Explicit bounded scopes, surfaces and exterior seeds are required.");
         std::vector<size_t> targetIndices;
         std::vector<ex::ExteriorSeed> seeds;
@@ -204,6 +215,14 @@ class SurfaceTakeoffCommand : public MainThreadCommand {
         request.captureStamp = snapshot->captureStamp;
         request.coverScopeId = input.coverScopeId;
         request.contactToleranceM = input.contactToleranceM.value_or (.001);
+        request.discloseImperfect = disclose;
+        const ex::Limits limits = disclose ? ex::WholeModelLimits () : [] {
+            ex::Limits strict;
+            // A library opening contains many separate casing/frame/hardware bodies.
+            // Only the body count grows; input/work/time and strict solids stay bounded.
+            strict.maxCoverBodies = 2048;
+            return strict;
+        }();
         for (const auto& guid : input.targetGuids) {
             size_t index = 0;
             if (!FindMesh (*snapshot, guid, index))
@@ -247,9 +266,13 @@ class SurfaceTakeoffCommand : public MainThreadCommand {
             return (pc && pc->TestBreak ()) || (!t_controllerExecution && RunEnded (generation)) ||
                    !store.IsCurrentCapture (snapshot, viewerScene) || (t_externalCancel && (*t_externalCancel) ());
         };
+        // The kernel asks tens of millions of times over a whole model and each answer takes
+        // the capture lock. `cancelled` is still asked outright before anything is published.
+        size_t asked = 0;
+        const auto stop = [&] { return (!disclose || ++asked % 256 == 0) && cancelled (); };
         std::string error;
         if (!(wholeTargets
-                  ? ex::ResolveAllTargetFaces (*snapshot, targetIndices, request.faces, error, {}, cancelled)
+                  ? ex::ResolveAllTargetFaces (*snapshot, targetIndices, request.faces, error, limits, stop, disclose)
                   : ex::ResolveFacadeRegion (*snapshot, targetIndices, seeds, request.faces, error, {}, cancelled)))
             return fail (error);
         std::vector<int32_t> surfaces = input.surfaceAttributeIndices;
@@ -259,7 +282,7 @@ class SurfaceTakeoffCommand : public MainThreadCommand {
         // an explicit caller scope keeps the strict filtered refusal (issue #193).
         const bool derivedScope = surfaces.empty ();
         if (derivedScope) {
-            if (!ex::ResolveSurfaceSelection (*snapshot, request.faces, std::nullopt, selection, error))
+            if (!ex::ResolveSurfaceSelection (*snapshot, request.faces, std::nullopt, selection, error, limits))
                 return fail (error);
             std::set<int32_t> captured;
             for (const auto& entry : selection.poolToSurface)
@@ -276,17 +299,13 @@ class SurfaceTakeoffCommand : public MainThreadCommand {
             if (!values.empty ())
                 colors.assign (values.begin (), values.end ());
         }
-        if (!derivedScope &&
-            !ex::ResolveSurfaceSelection (*snapshot, request.faces,
-                                          std::set<int32_t> (surfaces.begin (), surfaces.end ()), selection, error))
+        if (!derivedScope && !ex::ResolveSurfaceSelection (*snapshot, request.faces,
+                                                           std::set<int32_t> (surfaces.begin (), surfaces.end ()),
+                                                           selection, error, limits))
             return fail (error);
         request.materialPoolFilter = selection.materialPoolFilter;
         ex::Result result;
-        ex::Limits limits;
-        // A library opening contains many separate casing/frame/hardware bodies.
-        // Only the body count grows; input/work/time and strict solids stay bounded.
-        limits.maxCoverBodies = 2048;
-        if (!ex::Calculate (*snapshot, request, result, error, limits, cancelled))
+        if (!ex::Calculate (*snapshot, request, result, error, limits, stop))
             return fail (error);
         std::map<int32_t, double> nativeAreas;
         std::string note = input.compareNative && !compare
@@ -402,6 +421,7 @@ class SurfaceTakeoffCommand : public MainThreadCommand {
         output.nativeComparisonAvailable = nativeAvailable;
         output.nativeComparisonRequested = input.compareNative;
         output.nativeComparisonNote = note;
+        output.issues = std::move (result.issues);
         for (const auto& row : presentation->rows)
             output.surfaces.push_back ({ row.index, row.name, row.rgba, row.areaM2 });
         for (const auto& [index, area] : nativeAreas)
@@ -480,6 +500,18 @@ NativeCommandResult ToNativeResult (const surfacetakeoff::Result& value)
     output.Add ("surfaces", surfaceRows);
     output.Add ("meshes", meshes);
     output.Add ("nativeSurfaces", nativeRows);
+    GS::Array<GS::ObjectState> issues;
+    for (const auto& issue : value.issues) {
+        GS::ObjectState item;
+        item.Add ("kind", Text (surfacetakeoff::IssueKindName (issue.kind)));
+        item.Add ("guid", Text (issue.elementGuid));
+        item.Add ("sourceBody", issue.sourceBody);
+        item.Add ("sourcePgon", issue.sourcePgon);
+        item.Add ("areaM2", issue.areaM2);
+        item.Add ("reason", Text (issue.reason));
+        issues.Push (item);
+    }
+    output.Add ("issues", issues);
     return output;
 }
 

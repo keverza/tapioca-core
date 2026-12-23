@@ -11,13 +11,12 @@ bool Fail (std::string& error, const char* reason)
 
 bool ResolveSurfaceSelection (const Snapshot& snapshot, const std::vector<FaceKey>& faces,
                               const std::optional<std::set<int32_t>>& surfaceAttributes, SurfaceSelection& selection,
-                              std::string& error)
+                              std::string& error, const Limits& limits)
 {
     selection = {};
     error.clear ();
     if (snapshot.surfaceAttributes.empty ())
         return Fail (error, "Captured project surface catalog is absent; prepare a fresh snapshot.");
-    const Limits limits;
     if (faces.size () > limits.maxFaces)
         return Fail (error, "Surface mapping face budget exceeded.");
     if (surfaceAttributes)

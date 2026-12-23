@@ -16,6 +16,6 @@ struct SurfaceSelection {
 // Unknown surfaces are allowed only for an unfiltered diagnostic calculation.
 bool ResolveSurfaceSelection (const Snapshot& snapshot, const std::vector<FaceKey>& faces,
                               const std::optional<std::set<int32_t>>& surfaceAttributes, SurfaceSelection& selection,
-                              std::string& error);
+                              std::string& error, const Limits& limits = {});
 } // namespace geomsrv::exposed
 #endif

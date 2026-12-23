@@ -33,6 +33,18 @@ const char* Status (ControllerState state)
     return "";
 }
 
+const char* StatusText (const geomsrv::surfacetakeoff::ControllerView& view, const std::string& actionError)
+{
+    if (view.state == ControllerState::Current) {
+        const auto result = view.lastGood ? std::static_pointer_cast<const Result> (view.lastGood->payload) : nullptr;
+        if (result && geomsrv::surfacetakeoff::CountIssues (*result, geomsrv::exposed::IssueKind::UnmeasuredFace).count)
+            return "Calculated, with some faces left out.";
+    }
+    else if (view.state != ControllerState::Pending && !actionError.empty ())
+        return "Calculation did not start.";
+    return Status (view.state);
+}
+
 void Area (double area)
 {
     if (area > 0 && area < 0.0005)
@@ -226,6 +238,49 @@ std::optional<PageAction> MeasuredRows (PageState& page, const Result& result, c
     }
     return action;
 }
+// What the calculation worked around. Drawn above the areas, never folded away: the
+// total must not look complete when something is left out of it.
+void Issues (const Result& result)
+{
+    if (result.issues.empty ())
+        return;
+    ImGui::SeparatorText ("Model geometry");
+    for (const auto& line : geomsrv::surfacetakeoff::IssueSummary (result))
+        ImGui::TextWrapped ("%s", line.c_str ());
+    if (!ImGui::TreeNode ("##issues", "List all %zu", result.issues.size ()))
+        return;
+    if (ImGui::BeginTable ("issues", 3,
+                           ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp |
+                               ImGuiTableFlags_NoSavedSettings,
+                           ImVec2 (0, ImGui::GetTextLineHeightWithSpacing () * 10))) {
+        ImGui::TableSetupScrollFreeze (0, 1);
+        ImGui::TableSetupColumn ("Element");
+        ImGui::TableSetupColumn ("What was found");
+        ImGui::TableSetupColumn ("m²", ImGuiTableColumnFlags_WidthFixed);
+        ImGui::TableHeadersRow ();
+        ImGuiListClipper clipper;
+        clipper.Begin (int (result.issues.size ()));
+        while (clipper.Step ())
+            for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
+                const auto& issue = result.issues[size_t (i)];
+                ImGui::TableNextRow ();
+                ImGui::TableSetColumnIndex (0);
+                ImGui::TextUnformatted (issue.elementGuid.c_str ());
+                ImGui::TableSetColumnIndex (1);
+                ImGui::TextUnformatted (issue.reason.c_str ());
+                if (ImGui::IsItemHovered (ImGuiHoveredFlags_DelayShort))
+                    ImGui::SetTooltip ("%s", issue.reason.c_str ());
+                ImGui::TableSetColumnIndex (2);
+                if (issue.kind == geomsrv::exposed::IssueKind::OpenCover)
+                    ImGui::TextDisabled ("-");
+                else
+                    Area (issue.areaM2);
+            }
+        ImGui::EndTable ();
+    }
+    ImGui::TreePop ();
+}
+
 // The image of what is highlighted, with its area table under it.
 std::optional<PageAction> ShotRow (PageState& page, const HighlightSummary& highlight, ShotControls* shot)
 {
@@ -308,11 +363,10 @@ std::optional<PageAction> DrawPage (PageState& page, const geomsrv::surfacetakeo
     else if (ImGui::Button (view->lastGood ? "Refresh" : "Calculate"))
         action = PageAction { PageAction::Kind::Calculate, page.scope, view->generation };
 
-    ImGui::TextWrapped ("%s", Status (view->state));
-    if (!actionError.empty ())
-        ImGui::TextWrapped ("%s", actionError.c_str ());
-    if (!view->error.empty ())
-        ImGui::TextWrapped ("%s", view->error.c_str ());
+    // A request that never started must not read as "nothing happened".
+    ImGui::TextWrapped ("%s", StatusText (*view, actionError));
+    hudshell::ErrorNotice (actionError);
+    hudshell::ErrorNotice (view->error);
     if (view->state == ControllerState::Current && view->lastGood && view->lastGood->generation == view->generation &&
         view->lastGood->payload) {
         if (page.shownGeneration != view->generation) {
@@ -321,8 +375,9 @@ std::optional<PageAction> DrawPage (PageState& page, const geomsrv::surfacetakeo
             page.materialSearch = {};
             page.draftMaterials = highlight.materials;
         }
-        if (auto rowAction =
-                MeasuredRows (page, *std::static_pointer_cast<const Result> (view->lastGood->payload), highlight))
+        const auto& result = *std::static_pointer_cast<const Result> (view->lastGood->payload);
+        Issues (result);
+        if (auto rowAction = MeasuredRows (page, result, highlight))
             action = *rowAction;
         if (highlight.generation == view->generation && highlight.areaM2 > 0)
             if (auto shotAction = ShotRow (page, highlight, shot))

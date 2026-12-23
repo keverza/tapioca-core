@@ -20,6 +20,7 @@ struct Face {
 struct Body {
     BodyKey key;
     Mesh mesh;
+    bool open = false; // not a validated solid (Request::discloseImperfect only)
 };
 struct Work {
     const Limits& limits;
@@ -31,7 +32,9 @@ struct Work {
 };
 V Point (const std::vector<double>& points, size_t index);
 bool Prepare (const Snapshot& snapshot, const Request& request, std::vector<Face>& faces, std::vector<Body>& covers,
-              Work& work, Refusal& refusal);
+              std::vector<Issue>& issues, Work& work, Refusal& refusal);
+// A refusal about one face or body, not about the whole run (cancel, budget, stale).
+bool Local (RefusalCode code);
 bool Overlaps (const Aabb& a, const Aabb& b, double margin = 0);
 bool NearContact (const Face& face, const Body& body, double tolerance, cp::PathsD& paths, Work& work,
                   Refusal& refusal);

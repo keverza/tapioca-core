@@ -93,5 +93,22 @@ def test_material_list_and_tolerance_contract_are_bounded():
     data = schema("kInput")
     assert data["properties"]["surfaceAttributeIndices"]["maxItems"] == 512
     assert data["properties"]["contactToleranceM"]["maximum"] == 0.001
+    # A whole scope is as large as the project; the strict 64/128 bound is Calculate's.
+    assert data["properties"]["targetGuids"]["maxItems"] == data["properties"]["coverGuids"]["maxItems"] == 20000
+    assert "surfacetakeoff::kMaxStrictTargets" in SOURCE and "surfacetakeoff::kMaxStrictCovers" in SOURCE
+
+
+def test_what_the_calculation_worked_around_is_part_of_every_result():
+    data = schema("kOutput")
+    assert "issues" in data["required"]
+    assert data["properties"]["issues"]["items"]["properties"]["kind"]["enum"] == [
+        "openCover",
+        "sharedSurface",
+        "unmeasuredFace",
+    ]
+
+
+def test_surface_scope_and_tolerance_defaults():
+    data = schema("kInput")
     assert "allElementFaces" in data["properties"]["regionMode"]["enum"]
     assert "request.contactToleranceM = input.contactToleranceM.value_or (.001)" in SOURCE

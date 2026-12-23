@@ -119,7 +119,9 @@ bool BuildShotTable (const geomsrv::surfacetakeoff::Result& result, const Highli
     else if (!highlight.materials.empty ())
         pinned.subtitle += " | Filtered to " + std::to_string (highlight.materials.size ()) + " selected material" +
                            (highlight.materials.size () == 1 ? "" : "s");
-    pinned.subtitle += " | Complete for the captured scope";
+    const bool partial =
+        geomsrv::surfacetakeoff::CountIssues (result, geomsrv::exposed::IssueKind::UnmeasuredFace).count > 0;
+    pinned.subtitle += partial ? " | Some faces are not measured" : " | Complete for the captured scope";
 
     pinned.footer.push_back ("Source material swatches. Measured faces are highlighted in their own surface colour" +
                              std::string (highlight.Focused () ? highlight.contextStyle == ContextStyle::WhiteModel
@@ -129,6 +131,8 @@ bool BuildShotTable (const geomsrv::surfacetakeoff::Result& result, const Highli
     pinned.footer.push_back ("Covers: " + result.coverScopeId.substr (0, result.coverScopeId.find (':')) + " (" +
                              std::to_string (result.coverBodyCount) +
                              " bodies) | Contact gap: " + Fixed (result.contactToleranceM * 1000.0, 1) + " mm");
+    for (const auto& line : geomsrv::surfacetakeoff::IssueSummary (result))
+        pinned.footer.push_back (line);
     pinned.footer.push_back ("Capture " + std::to_string (snapshotId) + " | Result " +
                              std::to_string (highlight.generation) + " | " + timestamp);
     if (pinned.roundingNote)

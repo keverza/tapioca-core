@@ -112,6 +112,7 @@ void RefreshSurfaceHighlight (const std::optional<surfacetakeoff::PageAction>& a
 
 void ReportSurfaceError (uint64_t generation, const GS::UniString& error)
 {
+    ArchVizLog (std::string ("EXPOSED SURFACES did not start: ") + error.ToCStr (0, MaxUSize, CC_UTF8).Get ());
     std::lock_guard<std::mutex> lock (s_mutex);
     if (Running () && Generation () == generation)
         s_surfaceError = error.ToCStr (0, MaxUSize, CC_UTF8).Get ();

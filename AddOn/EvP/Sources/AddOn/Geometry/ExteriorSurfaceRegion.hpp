@@ -13,10 +13,11 @@ struct ExteriorSeed {
     std::array<double, 3> point {}, normal {};
 };
 // Whole-target inventory, including interior, top/bottom and reveal faces.
-// No exterior assertion or seed is involved. Malformed source faces refuse.
+// No exterior assertion or seed is involved. Malformed source faces refuse, or with
+// discloseImperfect are listed for Calculate to measure or report (Result::issues).
 bool ResolveAllTargetFaces (const Snapshot& snapshot, const std::vector<size_t>& targets, std::vector<FaceKey>& faces,
-                            std::string& error, const Limits& limits = {},
-                            const std::function<bool ()>& cancelled = {});
+                            std::string& error, const Limits& limits = {}, const std::function<bool ()>& cancelled = {},
+                            bool discloseImperfect = false);
 bool ResolveFacadeRegion (const Snapshot& snapshot, const std::vector<size_t>& targets,
                           const std::vector<ExteriorSeed>& seeds, std::vector<FaceKey>& faces, std::string& error,
                           const Limits& limits = {}, const std::function<bool ()>& cancelled = {});

@@ -1130,6 +1130,7 @@ set (EVP_TEST_SOURCES
     test_meshgroups.cpp
     test_surfacesourcemap.cpp
     test_exposed_surface.cpp
+    test_exposed_surface_disclosed.cpp
     test_surfacetakeoffcontroller.cpp
     test_exterior_surface.cpp
     test_surfacecriteria.cpp

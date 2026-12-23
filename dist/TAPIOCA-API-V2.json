@@ -593,7 +593,7 @@
           "targetGuids": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 64,
+            "maxItems": 20000,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -603,7 +603,7 @@
           },
           "coverGuids": {
             "type": "array",
-            "maxItems": 128,
+            "maxItems": 20000,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -758,6 +758,48 @@
               "type": "string"
             }
           },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "openCover",
+                    "sharedSurface",
+                    "unmeasuredFace"
+                  ]
+                },
+                "guid": {
+                  "type": "string"
+                },
+                "sourceBody": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "sourcePgon": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "areaM2": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "guid",
+                "sourceBody",
+                "sourcePgon",
+                "areaM2",
+                "reason"
+              ]
+            }
+          },
           "selectedAreaM2": {
             "type": "number",
             "minimum": 0
@@ -893,7 +935,8 @@
           "nativeComparisonNote",
           "nativeSurfaces",
           "surfaces",
-          "meshes"
+          "meshes",
+          "issues"
         ]
       }
     },
@@ -24757,7 +24800,7 @@
           "targetGuids": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 64,
+            "maxItems": 20000,
             "uniqueItems": true,
             "items": {
               "$ref": "#/$defs/guid"
@@ -24765,7 +24808,7 @@
           },
           "coverGuids": {
             "type": "array",
-            "maxItems": 128,
+            "maxItems": 20000,
             "uniqueItems": true,
             "items": {
               "$ref": "#/$defs/guid"
@@ -31835,7 +31878,7 @@
           "targetGuids": {
             "type": "array",
             "minItems": 1,
-            "maxItems": 64,
+            "maxItems": 20000,
             "uniqueItems": true,
             "items": {
               "type": "string",
@@ -31845,7 +31888,7 @@
           },
           "coverGuids": {
             "type": "array",
-            "maxItems": 128,
+            "maxItems": 20000,
             "uniqueItems": true,
             "items": {
               "type": "string",

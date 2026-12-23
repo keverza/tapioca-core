@@ -160,6 +160,29 @@ the controller/wire DTO remains outstanding. The low-level codes are:
 | Self-intersecting cover | N/A | Invalid | Bounded local-coordinate crossing/overlap detection refuses atomically; shared edges, T-junctions, point contacts and disconnected nonintersecting components remain valid. |
 | Uncaptured cover or unsupported captured element types | Incomplete scope | Missing | Refuse completeness; disclose capture restrictions. |
 
+### Whole-scope calculation: imperfect geometry is measured past and listed
+
+The matrix above is the strict calculation, and stays the default of the C++ API, of
+picked facades (`seededFacade`) and of a direct `CalculateExteriorSurfaceTakeoff`.
+Real projects hold library openings that are not watertight, so a strict whole-model
+request always refused. Since 2026-12-23 the controller's `allWallFaces` and
+`allElementFaces` scopes set `Request::discloseImperfect`: they always give a result,
+and every case they worked around is in `Result::issues` (`issues` on the wire), the
+page, the overlay panel and the screenshot. A total is never silently partial.
+
+| Met | What is done | `issues[].kind` |
+| --- | --- | --- |
+| Cover that is not a valid solid | Covers where its surface faces the target within the contact gap, and where its cut by the target plane still closes | `openCover` |
+| Coincident faces of different surfaces | The shared area is counted once, for the face first in source order | `sharedSurface`, with the shared area |
+| Face with zero-area or overlapping pieces | Its area is the union of its pieces; fully measured, nothing to list | none |
+| Face that is not planar, folds back, or fails numerically | Left out of every total | `unmeasuredFace`, with its source area |
+| Clipping remainder under 1 mm² | Not emitted | none |
+
+Input that passes the strict checks measures identically in both modes. Cancellation,
+stale captures and exceeded budgets still end the whole run with nothing published.
+An open cover that passes through a face without closing in its plane is
+under-counted; that is why it is listed.
+
 ## 5. Numeric policy and error budgets
 
 The three tolerances have separate jobs and must not be conflated:
@@ -217,6 +240,11 @@ for library openings. Input/work/time and solid validation remain enforced.
 Cover self-intersection validation uses an X-swept AABB broad phase followed by
 proper-crossing or positive-area coplanar-overlap checks in body-local coordinates.
 Every broad-phase pair scan is charged to the same work/cooperative time budget.
+
+A whole-scope calculation uses `WholeModelLimits`: 20,000 targets and covering
+elements, 5,000,000 input triangles, 200,000 faces, 200,000 cover bodies and 120
+seconds, on the controller's worker with Cancel available. On one 407-element project
+(8,387 faces, 2,231 cover bodies) the kernel took 3 to 5 seconds.
 
 Runtime and peak-memory measurements are environment-specific observations,
 never expected areas or cross-machine unit-test constants. Automatic refresh

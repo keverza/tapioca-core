@@ -149,11 +149,12 @@ bool Candidates (const Snapshot& snapshot, const std::set<size_t>& targets, cons
 } // namespace
 
 bool ResolveAllTargetFaces (const Snapshot& snapshot, const std::vector<size_t>& targets, std::vector<FaceKey>& faces,
-                            std::string& error, const Limits& limits, const std::function<bool ()>& cancelled)
+                            std::string& error, const Limits& limits, const std::function<bool ()>& cancelled,
+                            bool discloseImperfect)
 {
     faces.clear ();
     error.clear ();
-    if (!snapshot.id || !snapshot.captureStamp || targets.empty () || targets.size () > 64 ||
+    if (!snapshot.id || !snapshot.captureStamp || targets.empty () || targets.size () > limits.maxTargets ||
         !std::isfinite (limits.maxSeconds) || limits.maxSeconds <= 0)
         return Fail (error, "A fresh capture and bounded whole-target scope are required.");
     detail::Work work { limits, cancelled, {} };
@@ -170,6 +171,18 @@ bool ResolveAllTargetFaces (const Snapshot& snapshot, const std::vector<size_t>&
         triangles += mesh.TriangleCount ();
         if (!work.Check (mesh.TriangleCount () + mesh.VertexCount (), error))
             return false;
+        if (discloseImperfect) {
+            if (!mesh.TriangleCount () || mesh.triSourceBody.size () != mesh.TriangleCount () ||
+                mesh.triSourcePgon.size () != mesh.TriangleCount ())
+                return Fail (error, "Whole-target source provenance is missing or misaligned.");
+            std::set<FaceKey> keys;
+            for (size_t i = 0; i < mesh.TriangleCount (); ++i)
+                keys.insert ({ { index, mesh.triSourceBody[i] }, mesh.triSourcePgon[i] });
+            if (keys.size () > limits.maxFaces - prepared.size ())
+                return Fail (error, "Whole-target face budget exceeded.");
+            prepared.insert (prepared.end (), keys.begin (), keys.end ());
+            continue;
+        }
         const surfacemap::MatchTolerance tolerance { 1 - 1e-10, kTolerance, kTolerance };
         const auto inventory = surfacemap::EnumerateSourceFaces (mesh, &error, tolerance);
         if (!error.empty ()) {
