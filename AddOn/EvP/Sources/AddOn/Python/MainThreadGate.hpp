@@ -8,6 +8,8 @@
 //   * ACAPI_AddOnAddOnCommunication_CallFromEventLoop is ASYNCHRONOUS — it queues
 //     and returns in ~0.02ms. So Invoke() must rendezvous on its own condition
 //     variable; the return of CallFromEventLoop means nothing.
+//   * It is NOT safe to call from a worker thread (2026-12-23, GateDoorbell.hpp).
+//     A worker signals the main thread, which makes the call.
 //   * The rendezvous MUST have a timeout: "posted but never dispatched" is the
 //     documented historical failure mode (Archicad's own Python palette blocking
 //     the loop) and is otherwise indistinguishable from success.

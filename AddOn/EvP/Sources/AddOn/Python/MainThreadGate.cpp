@@ -1,6 +1,7 @@
 #include "APIEnvir.h"
 #include "ACAPinc.h"
 
+#include "GateDoorbell.hpp"
 #include "MainThreadGate.hpp"
 #include "ResourceMDIDIds.hpp" // AC_MDID_DEV / AC_MDID_LOC, parsed from AddOnFix.grc
 
@@ -129,8 +130,51 @@ GSErrCode GateJobHandler (GSHandle /*params*/, GSPtr /*resultData*/, bool /*sile
     return NoError;
 }
 
+// Rung by worker threads, answered on the main thread (GateDoorbell.hpp).
+evp::GateDoorbell doorbell;
+
+// MAIN THREAD ONLY: asks Archicad's event loop to run GateJobHandler once.
+GSErrCode RequestDispatch ()
+{
+    const API_ModulID mdid = { AC_MDID_DEV, AC_MDID_LOC }; // ourselves
+    return ACAPI_AddOnAddOnCommunication_CallFromEventLoop (&mdid, GateJobCmdID, GateCmdVersion, nullptr, true,
+                                                            nullptr);
+}
+
+// Takes back the newest job: one job too many is queued for the dispatches asked for.
+void DropNewestJob (std::shared_ptr<Completion>* completion)
+{
+    std::lock_guard<std::mutex> lock (queueMutex);
+    if (jobQueue.empty ())
+        return;
+    if (completion != nullptr)
+        *completion = jobQueue.back ().completion;
+    jobQueue.pop_back ();
+}
+
+// A worker's ring, on the main thread. One ring asks for one dispatch, as a post on the
+// main thread does, so the two can interleave without stranding a job. With the queue
+// already empty (the job was revoked) there is nothing to ask for.
+void AnswerDoorbell ()
+{
+    {
+        std::lock_guard<std::mutex> lock (queueMutex);
+        if (shuttingDown || jobQueue.empty ())
+            return;
+    }
+    if (RequestDispatch () == NoError)
+        return;
+    // Nothing will dispatch it: wake its caller now rather than at its timeout.
+    statPostFailures.fetch_add (1, std::memory_order_relaxed);
+    std::shared_ptr<Completion> stranded;
+    DropNewestJob (&stranded);
+    if (stranded != nullptr)
+        stranded->Cancel ();
+}
+
 bool PostJob (Job&& job, GS::UniString& error)
 {
+    const bool onMainThread = std::this_thread::get_id () == mainThreadId;
     {
         std::lock_guard<std::mutex> lock (queueMutex);
         if (shuttingDown) {
@@ -139,18 +183,23 @@ bool PostJob (Job&& job, GS::UniString& error)
         }
         job.postedMs = NowMs ();
         jobQueue.push_back (std::move (job));
+        // ⚠️ A WORKER RINGS AND CALLS NO ACAPI (GateDoorbell.hpp: the crash that taught it).
+        // Under the lock, so the doorbell cannot be closed between the check and the ring.
+        if (!onMainThread && !doorbell.Ring ()) {
+            jobQueue.pop_back ();
+            statPostFailures.fetch_add (1, std::memory_order_relaxed);
+            error = "MainThreadGate: the main thread could not be signalled.";
+            return false;
+        }
     }
     statPosted.fetch_add (1, std::memory_order_relaxed);
     statLastPostMs.store (NowMs (), std::memory_order_relaxed);
+    if (!onMainThread)
+        return true;
 
-    const API_ModulID mdid = { AC_MDID_DEV, AC_MDID_LOC }; // ourselves
-    const GSErrCode err =
-        ACAPI_AddOnAddOnCommunication_CallFromEventLoop (&mdid, GateJobCmdID, GateCmdVersion, nullptr, true, nullptr);
+    const GSErrCode err = RequestDispatch ();
     if (err != NoError) {
-        // Drop the job we just queued: nothing will ever dispatch it.
-        std::lock_guard<std::mutex> lock (queueMutex);
-        if (!jobQueue.empty ())
-            jobQueue.pop_back ();
+        DropNewestJob (nullptr);
         statPostFailures.fetch_add (1, std::memory_order_relaxed);
         error = GS::UniString::Printf ("MainThreadGate: CallFromEventLoop failed to post (err=%d).", (int) err);
         return false;
@@ -203,6 +252,7 @@ void MainThreadGate::RecordMainThread ()
     mainThreadId = std::this_thread::get_id ();
     std::lock_guard<std::mutex> lock (queueMutex);
     shuttingDown = false;
+    doorbell.Open (&AnswerDoorbell); // refused: every worker's post then fails and says so
 }
 
 bool MainThreadGate::IsMainThread () const
@@ -217,6 +267,7 @@ void MainThreadGate::BeginShutdown ()
         std::lock_guard<std::mutex> lock (queueMutex);
         shuttingDown = true;
         queued.swap (jobQueue);
+        doorbell.Close (); // its procedure is in this module
     }
     for (Job& job : queued) {
         if (job.completion != nullptr)
@@ -257,7 +308,7 @@ bool MainThreadGate::Invoke (const std::function<void ()>& fn, int timeoutMs, GS
         return false;
     }
     if (completion->WasCancelled ()) {
-        error = "MainThreadGate: the add-on shut down before the job was dispatched.";
+        error = "MainThreadGate: the job was cancelled before it was dispatched (shutdown, or a refused post).";
         return false;
     }
     return true;
@@ -305,7 +356,7 @@ bool MainThreadGate::InvokeUnlessStopped (const std::function<void ()>& fn, int 
         return false;
     }
     if (completion->WasCancelled ()) {
-        error = "MainThreadGate: the add-on shut down before the job was dispatched.";
+        error = "MainThreadGate: the job was cancelled before it was dispatched (shutdown, or a refused post).";
         result = gatewait::Outcome::TimedOut;
         return false;
     }

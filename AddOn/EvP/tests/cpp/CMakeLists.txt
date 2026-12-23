@@ -1233,6 +1233,7 @@ set (EVP_TEST_SOURCES
     test_extractionslicewait.cpp
     # A stoppable gate wait gives a joining main thread its thread back: header-only.
     test_gatewait.cpp
+    test_gatedoorbell.cpp
     test_modelstampwalk.cpp
     test_projectscenecache.cpp
     test_sunstudyresultkey.cpp
